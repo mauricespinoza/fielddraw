@@ -1152,6 +1152,28 @@ function backupName(d) {
   return `strabospot-backup-${slug}-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.json`;
 }
 
+/**
+ * Espera a que la descarga del respaldo deje la página en primer plano.
+ *
+ * En iOS (sobre todo con FieldDraw en la pantalla de inicio) descargar un
+ * archivo abre una hoja encima de la app, y una petición que sale en ese
+ * momento puede quedar cortada: llegaba como «Could not reach StraboSpot»
+ * aunque hubiera señal. Se da un respiro y, si la página quedó oculta, se
+ * espera a que vuelva.
+ */
+async function afterDownloadSheet() {
+  await new Promise((r) => setTimeout(r, 800));
+  if (document.visibilityState === 'visible') return;
+  await new Promise((r) => {
+    const listo = () => {
+      if (document.visibilityState !== 'visible') return;
+      document.removeEventListener('visibilitychange', listo);
+      setTimeout(r, 500);
+    };
+    document.addEventListener('visibilitychange', listo);
+  });
+}
+
 async function confirmPush() {
   if (!pending || pending.mode !== 'push') return;
   const d = store.getState().straboDatasets.find((x) => x.key === pending.key);
@@ -1197,6 +1219,7 @@ async function confirmPush() {
       respaldo,
     );
 
+    await afterDownloadSheet();
     onBusy(`Uploading to “${d.datasetName}”…`);
     await api.uploadSpots(d.datasetId, collection);
 
@@ -1408,6 +1431,7 @@ async function doAddToDataset() {
 
     respaldo = backupName({ datasetName });
     downloadBlob(new Blob([JSON.stringify(native)], { type: 'application/json' }), respaldo);
+    await afterDownloadSheet();
 
     onBusy(`Uploading ${count} spot(s) to “${datasetName}”…`);
     await api.uploadSpots(datasetId, final);

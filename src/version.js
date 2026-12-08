@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.3.1';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,12 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.3.1',
+    highlights: [
+      'StraboSpot upload (⬆) fixes: a dataset that was adopted and then reopened no longer lists almost every spot as “Changes: location” — the ~1 cm rounding of saved projects is no longer taken for a move. The upload now waits for the backup download to finish before sending (on iPhone the download sheet could cut the request, reported as “Could not reach StraboSpot” even with signal), retries once if the connection drops mid-send, and says exactly what failed.',
+    ],
+  },
   {
     version: '1.3.0',
     highlights: [
