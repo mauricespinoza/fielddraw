@@ -1606,6 +1606,7 @@ const layerRows = new Map();
 
 function layerRow(layer) {
   const li = document.createElement('li');
+  if (layer.kind === 'imported') li.classList.add('layer-imported');
 
   const head = document.createElement('div');
   head.className = 'layer-head';
@@ -1619,6 +1620,7 @@ function layerRow(layer) {
   const name = document.createElement('span');
   name.className = 'layer-name';
   name.textContent = layer.label;
+  name.title = layer.label;
   toggle.append(cb, name);
 
   const move = document.createElement('div');
@@ -1668,7 +1670,53 @@ function layerRow(layer) {
       name.textContent = locked ? l.label : `${l.label} · editing`;
     };
   }
+  let group = null;
   if (layer.kind === 'imported') {
+    /*
+     * A qué grupo va. Un desplegable nativo y no un menú propio: en el iPad
+     * abre el selector del sistema, cómodo con el dedo, y no ocupa sitio.
+     */
+    const carpeta = document.createElement('select');
+    carpeta.className = 'layer-group-select';
+    carpeta.title = 'Put this layer in a group';
+    carpeta.setAttribute('aria-label', `Group of ${layer.label}`);
+    const rellenar = () => {
+      const actual = store.getState().layers.find((x) => x.id === layer.id);
+      carpeta.replaceChildren();
+      groupOptions(carpeta);
+      carpeta.value = (actual && actual.groupId) || '';
+    };
+    carpeta.addEventListener('focus', rellenar);
+    carpeta.addEventListener('pointerdown', rellenar);
+    carpeta.addEventListener('change', () => {
+      const v = carpeta.value;
+      const actual = store.getState().layers.find((x) => x.id === layer.id);
+      if (v === '__new__') {
+        const n = window.prompt('New group name:', '');
+        if (n && n.trim()) store.setLayerGroup(layer.id, null, { newName: n.trim(), parentId: (actual && actual.groupId) || null });
+      } else {
+        store.setLayerGroup(layer.id, v || null);
+      }
+      rellenar();
+    });
+    rellenar();
+    // El desplegable va invisible sobre un botón con la carpeta: se ve como
+    // los demás botones de la fila y el toque abre el selector del sistema.
+    const wrap = document.createElement('span');
+    wrap.className = 'icon-btn select-btn';
+    wrap.textContent = '📁';
+    wrap.title = carpeta.title;
+    wrap.appendChild(carpeta);
+    group = (l) => {
+      name.textContent = l.label;
+      wrap.classList.toggle('active', !!l.groupId);
+      if (document.activeElement !== carpeta) {
+        const opts = [...carpeta.options].map((o) => o.value);
+        if (l.groupId && !opts.includes(l.groupId)) rellenar();
+        else carpeta.value = l.groupId || '';
+      }
+    };
+    move.appendChild(wrap);
     /*
      * Adoptar la capa. Va aquí y no en el menú de propiedades porque es una
      * operación sobre la CAPA entera, no sobre un elemento: lo que decide es
@@ -1745,7 +1793,7 @@ function layerRow(layer) {
 
   li.append(head, opacity);
   if (ajuste) li.appendChild(ajuste.panel);
-  return { li, cb, range, pct, up, down, sync };
+  return { li, cb, range, pct, up, down, sync, group };
 }
 
 /** ¿La capa es una imagen? Los basemaps siempre; un mapa offline solo si es raster. */
@@ -1979,7 +2027,13 @@ function renderLayers() {
       suyas = g.order.map((k) => suyas.find((l) => l.kind === k)).filter(Boolean);
     }
     if (g.title) desired.push(groupHeader(g.title));
-    const filas = suyas.map((l) => layerRows.get(l.id).li);
+    const filas = g.kinds.includes('imported')
+      ? groupedRows(suyas)
+      : suyas.map((l) => {
+          const li = layerRows.get(l.id).li;
+          li.style.removeProperty('--depth');
+          return li;
+        });
     if (g.nested) {
       // Anidado de verdad: una lista dentro de la lista, sangrada bajo su
       // cabecera, para que se vea que los fondos son un conjunto aparte.
@@ -2011,9 +2065,10 @@ function renderLayers() {
     buscadas.every((el, i) => actuales[i] === el);
   if (!mismoOrden) list.replaceChildren(...desired);
 
+  for (const [id, row] of groupRows) row.sync(store.getState().layerGroups.find((x) => x.id === id));
   layers.forEach((l) => {
     const row = layerRows.get(l.id);
-    row.li.classList.toggle('off', !l.visible);
+    row.li.classList.toggle('off', !store.layerEffectiveVisible(l));
     if (row.cb.checked !== l.visible) row.cb.checked = l.visible;
     if (document.activeElement !== row.range && Number(row.range.value) !== l.opacity) {
       row.range.value = String(l.opacity);
@@ -2021,10 +2076,187 @@ function renderLayers() {
     }
     if (row.sync) row.sync(l);
     // El dibujo no lleva flechas; el resto se queda sin la que no puede usar.
-    const i = layers.indexOf(l);
-    if (row.up) row.up.disabled = i === 0;
-    if (row.down) row.down.disabled = i === layers.length - 1;
+    if (row.up) row.up.disabled = !store.canMoveLayer(l.id, -1);
+    if (row.down) row.down.disabled = !store.canMoveLayer(l.id, 1);
+    if (row.group) row.group(l);
   });
+}
+
+/* ---------- grupos de capas (panel) ---------- */
+
+/** id de grupo -> fila de cabecera, reutilizada entre repintados. */
+const groupRows = new Map();
+
+/**
+ * Filas de las capas importadas con sus grupos: una cabecera por grupo,
+ * sangrada según su profundidad, y debajo sus capas —salvo que esté plegado—.
+ * Las capas de un grupo siempre van seguidas (lo garantiza el store), así que
+ * basta con abrir una cabecera cada vez que cambia la cadena de grupos.
+ */
+function groupedRows(capas) {
+  const grupos = store.getState().layerGroups;
+  const vivos = new Set(grupos.map((g) => g.id));
+  for (const id of [...groupRows.keys()]) if (!vivos.has(id)) groupRows.delete(id);
+  const out = [];
+  let abiertos = [];
+  for (const l of capas) {
+    const cadena = l.groupId ? store.groupChain(l.groupId, grupos).slice().reverse() : [];
+    let comun = 0;
+    while (comun < abiertos.length && comun < cadena.length && abiertos[comun].id === cadena[comun].id) comun++;
+    abiertos = abiertos.slice(0, comun);
+    let plegado = abiertos.some((g) => g.collapsed);
+    for (let d = comun; d < cadena.length; d++) {
+      const g = cadena[d];
+      if (!plegado) {
+        if (!groupRows.has(g.id)) groupRows.set(g.id, groupRow(g));
+        const row = groupRows.get(g.id);
+        row.li.style.setProperty('--depth', String(d));
+        out.push(row.li);
+      }
+      abiertos.push(g);
+      if (g.collapsed) plegado = true;
+    }
+    if (plegado) continue;
+    const li = layerRows.get(l.id).li;
+    li.style.setProperty('--depth', String(cadena.length));
+    out.push(li);
+  }
+  return out;
+}
+
+/** Opciones de «a qué grupo», sangradas por profundidad. */
+function groupOptions(select, { exclude = null, none = '— No group —' } = {}) {
+  const grupos = store.getState().layerGroups;
+  const add = (value, text) => {
+    const o = document.createElement('option');
+    o.value = value;
+    o.textContent = text;
+    select.appendChild(o);
+    return o;
+  };
+  add('', none);
+  const walk = (parentId, depth) => {
+    for (const g of grupos.filter((x) => (x.parentId || null) === parentId)) {
+      if (exclude && (g.id === exclude || store.groupChain(g.id, grupos).some((x) => x.id === exclude))) continue;
+      add(g.id, `${'\u00a0\u00a0'.repeat(depth)}📁 ${g.name}`);
+      walk(g.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  add('__new__', '＋ New group…');
+}
+
+function groupRow(g) {
+  const li = document.createElement('li');
+  li.className = 'layer-qgroup';
+  const head = document.createElement('div');
+  head.className = 'layer-head';
+
+  const caret = document.createElement('button');
+  caret.className = 'icon-btn qgroup-caret';
+  caret.addEventListener('click', () => {
+    const actual = store.getState().layerGroups.find((x) => x.id === g.id);
+    if (actual) store.setGroupCollapsed(g.id, !actual.collapsed);
+  });
+
+  const toggle = document.createElement('label');
+  toggle.className = 'layer-toggle';
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.addEventListener('change', () => store.setGroupVisible(g.id, cb.checked));
+  const name = document.createElement('span');
+  name.className = 'layer-name qgroup-name';
+  const count = document.createElement('span');
+  count.className = 'qgroup-count';
+  toggle.append(cb, name, count);
+
+  const move = document.createElement('div');
+  move.className = 'layer-move';
+  const up = document.createElement('button');
+  up.className = 'icon-btn';
+  up.textContent = '▲';
+  up.addEventListener('click', () => store.moveGroup(g.id, -1));
+  const down = document.createElement('button');
+  down.className = 'icon-btn';
+  down.textContent = '▼';
+  down.addEventListener('click', () => store.moveGroup(g.id, 1));
+
+  // Las acciones del grupo en un desplegable nativo: en el iPad abre el
+  // selector del sistema, que se maneja bien con el dedo.
+  const menu = document.createElement('select');
+  menu.className = 'qgroup-menu';
+  menu.title = 'Group actions';
+  menu.addEventListener('focus', () => fillMenu());
+  menu.addEventListener('pointerdown', () => fillMenu());
+  const fillMenu = () => {
+    menu.replaceChildren();
+    const opt = (value, text, disabled = false) => {
+      const o = document.createElement('option');
+      o.value = value;
+      o.textContent = text;
+      o.disabled = disabled;
+      menu.appendChild(o);
+    };
+    opt('', '⋯');
+    opt('rename', 'Rename…');
+    opt('ungroup', 'Ungroup (keep layers)');
+    opt('remove', 'Remove group and its layers…');
+    const grupos = store.getState().layerGroups;
+    const actual = grupos.find((x) => x.id === g.id);
+    if (actual && actual.parentId) opt('parent:', 'Move out to the top level');
+    for (const o of grupos) {
+      if (o.id === g.id || (actual && o.id === actual.parentId)) continue;
+      if (store.groupChain(o.id, grupos).some((x) => x.id === g.id)) continue;
+      opt(`parent:${o.id}`, `Move into 📁 ${o.name}`);
+    }
+    menu.value = '';
+  };
+  fillMenu();
+  menu.addEventListener('change', () => {
+    const v = menu.value;
+    menu.value = '';
+    const actual = store.getState().layerGroups.find((x) => x.id === g.id);
+    if (!actual) return;
+    if (v === 'rename') {
+      const n = window.prompt('Group name:', actual.name);
+      if (n && n.trim()) store.renameGroup(g.id, n.trim());
+    } else if (v === 'ungroup') {
+      store.ungroup(g.id);
+    } else if (v === 'remove') {
+      const n = store.layersInGroup(g.id).length;
+      if (window.confirm(`Remove “${actual.name}” and its ${n} layer(s) from the map?`)) store.removeGroupWithLayers(g.id);
+    } else if (v.startsWith('parent:')) {
+      store.setGroupParent(g.id, v.slice(7) || null);
+    }
+  });
+  const menuBtn = document.createElement('span');
+  menuBtn.className = 'icon-btn select-btn';
+  menuBtn.textContent = '⋯';
+  menuBtn.title = 'Group actions';
+  menuBtn.appendChild(menu);
+  move.append(up, down, menuBtn);
+  head.append(caret, toggle, move);
+  li.appendChild(head);
+
+  const sync = (actual) => {
+    if (!actual) return;
+    caret.textContent = actual.collapsed ? '▸' : '▾';
+    caret.setAttribute('aria-label', `${actual.collapsed ? 'Expand' : 'Collapse'} ${actual.name}`);
+    caret.setAttribute('aria-expanded', String(!actual.collapsed));
+    if (cb.checked !== actual.visible) cb.checked = actual.visible;
+    cb.setAttribute('aria-label', `Show group ${actual.name}`);
+    name.textContent = actual.name;
+    name.title = actual.name;
+    count.textContent = String(store.layersInGroup(actual.id).length);
+    const padre = actual.parentId && store.getState().layerGroups.find((x) => x.id === actual.parentId);
+    li.classList.toggle('off', !actual.visible || (padre ? !store.groupChain(padre.id, store.getState().layerGroups).every((x) => x.visible) : false));
+    up.disabled = !store.canMoveGroup(actual.id, -1);
+    down.disabled = !store.canMoveGroup(actual.id, 1);
+    up.setAttribute('aria-label', `Move group ${actual.name} up`);
+    down.setAttribute('aria-label', `Move group ${actual.name} down`);
+  };
+  sync(g);
+  return { li, sync };
 }
 
 /* ---------- elegir uno de varios seleccionados ---------- */
@@ -7530,26 +7762,94 @@ async function archivoPerdido(file) {
   }
 }
 
-async function doImportGeoPackage(file) {
+/** Lee un .qgz/.qgs elegido por la persona; lanza con un mensaje legible. */
+async function readQgisProjectFile(file) {
+  const [{ parseQgisProject, projectTextFrom }, { readZip }] = await Promise.all([
+    import('./gpkg/qgisProject.js'),
+    import('./zip.js'),
+  ]);
+  const text = await projectTextFrom(file, readZip);
+  const project = parseQgisProject(text);
+  project.label = file.name;
+  return project;
+}
+
+/** Resume avisos repetidos para que el cartel no ocupe media pantalla. */
+function compactWarnings(warnings, max = 6) {
+  const unicos = [...new Set(warnings)];
+  if (unicos.length <= max) return unicos.join(' ');
+  return `${unicos.slice(0, max).join(' ')} (+${unicos.length - max} more notes)`;
+}
+
+async function doImportGeoPackage(file, projectFile = null) {
   setBusy(`Reading ${file.name}…`);
   try {
+    let project = null;
+    const notas = [];
+    if (projectFile) {
+      try {
+        project = await readQgisProjectFile(projectFile);
+      } catch (err) {
+        notas.push(`The QGIS project ${projectFile.name} could not be read (${err.message}); layers are shown without it.`);
+      }
+    }
     const buf = await file.arrayBuffer();
-    const { layers, warnings } = await importGeoPackage(buf);
+    const res = await importGeoPackage(buf, { project, fileName: file.name });
+    const { layers } = res;
+    const warnings = [...notas, ...res.warnings];
     if (!layers.length) {
-      showBanner('The GeoPackage has no usable feature layers.');
+      showBanner(`The GeoPackage has no usable feature layers.${warnings.length ? ` ${compactWarnings(warnings)}` : ''}`);
       return;
     }
     store.addImportedLayers(layers);
     const total = layers.reduce((n, l) => n + l.geojson.features.length, 0);
     const styled = layers.filter((l) => l.style).length;
+    const apagadas = layers.filter((l) => l.visible === false).length;
     const parts = [
       `${layers.length} layer(s), ${total} feature(s).`,
       styled ? `${styled} with QGIS symbology applied.` : 'No QGIS styles: the default style is used.',
     ];
-    if (warnings.length) parts.push(warnings.join(' '));
+    if (res.project) {
+      parts.push(
+        `Order, groups and visibility from the QGIS project “${res.project.label}”${apagadas ? ` (${apagadas} layer(s) off, as in QGIS)` : ''}.`,
+      );
+    } else {
+      parts.push(
+        'The GeoPackage does not record which layers were on in QGIS: choose the .qgz together with the .gpkg to bring order, groups and visibility.',
+      );
+    }
+    if (warnings.length) parts.push(compactWarnings(warnings));
     showBanner(parts.join(' '), warnings.length ? 'warn' : 'info');
   } catch (err) {
     showBanner(`Could not read the GeoPackage: ${err.message}`);
+  } finally {
+    setBusy(null);
+  }
+}
+
+/** Un .qgz elegido solo: se aplica a lo ya importado de sus GeoPackages. */
+async function doApplyQgisProject(file) {
+  setBusy(`Reading ${file.name}…`);
+  try {
+    const project = await readQgisProjectFile(file);
+    const { applyProjectToImported } = await import('./gpkg/index.js');
+    const { updates, outside, warnings } = applyProjectToImported(project, store.getState().imported);
+    if (!updates.length) {
+      showBanner(
+        `None of the imported layers belongs to ${file.name}. Choose the .gpkg and the .qgz together in the same dialog.`,
+        'warn',
+      );
+      return;
+    }
+    store.applyImportedUpdates(updates);
+    const parts = [`QGIS project applied to ${updates.length} layer(s): names, styles, order, groups and visibility.`];
+    if (outside.length) {
+      parts.push(`${outside.length} project layer(s) are not among the imported ones: ${outside.slice(0, 5).join(', ')}${outside.length > 5 ? ', …' : ''}.`);
+    }
+    if (warnings.length) parts.push(compactWarnings(warnings));
+    showBanner(parts.join(' '), warnings.length ? 'warn' : 'info');
+  } catch (err) {
+    showBanner(`Could not read the QGIS project: ${err.message}`);
   } finally {
     setBusy(null);
   }
@@ -8217,12 +8517,20 @@ export function initUI() {
     $('file-dem').click();
   });
   $('file-gpkg').addEventListener('change', (e) => {
-    const file = e.target.files && e.target.files[0];
+    const files = [...(e.target.files || [])];
     e.target.value = ''; // permite reimportar el mismo archivo
-    if (!file) return;
-    const name = file.name.toLowerCase();
-    if (name.endsWith('.mbtiles') || name.endsWith('.pmtiles')) doOpenTiles(file);
-    else doImportGeoPackage(file);
+    if (!files.length) return;
+    const ext = (f) => f.name.toLowerCase().replace(/^.*\./, '');
+    const proyectos = files.filter((f) => ext(f) === 'qgz' || ext(f) === 'qgs');
+    const gpkgs = files.filter((f) => !proyectos.includes(f) && ext(f) !== 'mbtiles' && ext(f) !== 'pmtiles');
+    for (const f of files) if (ext(f) === 'mbtiles' || ext(f) === 'pmtiles') doOpenTiles(f);
+    if (gpkgs.length) {
+      (async () => {
+        for (const f of gpkgs) await doImportGeoPackage(f, proyectos[0] || null);
+      })();
+    } else if (proyectos.length) {
+      doApplyQgisProject(proyectos[0]);
+    }
   });
   $('file-dem').addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];
@@ -8466,7 +8774,7 @@ export function initUI() {
     if (store.changed('features') || store.changed('units')) renderSamplesPanel();
     if (store.changed('ornaments')) renderSymbology();
     if (store.changed('importStyle')) syncImportControls();
-    if (store.changed('layers') || store.changed('straboDatasets')) renderLayers();
+    if (store.changed('layers') || store.changed('straboDatasets') || store.changed('layerGroups')) renderLayers();
     if (store.changed('savedSections') || store.changed('showSavedSections')) renderSavedSections();
     // Abrir un proyecto reescribe los ajustes: los controles tienen que
     // reflejarlo, o mostrarían valores que ya no son los que rigen.

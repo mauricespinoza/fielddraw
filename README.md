@@ -27,7 +27,7 @@ al código. Ver **Publicar y usar sin señal**.
 ## Pruebas
 
 ```bash
-for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff utm shell view sourceDiff compact backup installHint rasterAdjust; do node test/$f.test.mjs; done
+for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff utm shell view sourceDiff compact backup installHint rasterAdjust qgis; do node test/$f.test.mjs; done
 ```
 
 1453 comprobaciones sin dependencias: simplificación, simbología, estilo, store,
@@ -2020,10 +2020,68 @@ distingue. Al abrirlo en QGIS el mapa aparece ya
 simbolizado, con una regla por combinación tipo × certeza presente en los datos.
 
 **Importar** lee cualquier GeoPackage: geometrías (incluidas Multi\*, 3D y
-big-endian), atributos y el estilo QGIS de cada tabla. Del QML se interpretan
-los renderers `singleSymbol`, `categorizedSymbol`, `graduatedSymbol` y
-`RuleRenderer`, tanto en formato `<Option>` (QGIS 3.x) como en el antiguo
-`<prop k= v=>`, incluida la cola `rgb:` que QGIS 3.30+ añade a los colores.
+big-endian), atributos y el estilo QGIS de cada tabla, con el objetivo de que
+el mapa se vea **como se veía en QGIS**. El QML se lee con un parser XML propio
+(`src/gpkg/xml.js`, sin DOMParser, así que se prueba en Node) y se traduce a un
+estilo intermedio (`src/gpkg/qgisStyle.js`, versión 2) que luego se convierte
+en capas de MapLibre (`src/importedStyle.js`):
+
+- **Renderers**: `singleSymbol`, `categorizedSymbol` (con categoría NULL y
+  categorías desactivadas fuera), `graduatedSymbol`, `RuleRenderer` (reglas
+  anidadas, `ELSE`, reglas apagadas con `checkstate="0"`, rango de escala por
+  regla), `nullSymbol`, y los envoltorios invertido / fusionado /
+  desplazamiento / clúster (se dibuja el renderer de dentro).
+- **Pilas de símbolos completas**: cada capa del símbolo se dibuja en su orden.
+  Relleno simple (con estilos de trama Qt), contorno, *line pattern fill*
+  (rayado a cualquier ángulo y distancia), *point pattern fill*, línea simple
+  (guiones a medida, extremos, desplazamiento), **línea de marcadores**
+  (dientes de cabalgamiento, tics, flechas: intervalo, rotación con la línea,
+  primer/último vértice, centro), marcadores simples (todas las formas de
+  QGIS), de fuente, SVG y raster incrustados, y *centroid fill*.
+- **Opacidad**: alfa del color × alfa del símbolo × opacidad de la capa. El
+  deslizador de opacidad del panel la multiplica en vez de pisarla.
+- **Unidades**: mm, píxeles, puntos, pulgadas y unidades de mapa (anchos que
+  crecen con el zoom). Línea de ancho 0 = 1 px, como el *hairline* de QGIS.
+- **Rotación por campo** (`data_defined_properties` del ángulo) y expresiones
+  sencillas (`"dip_dir" - 90`). Filtros y rótulos entienden un subconjunto de
+  expresiones QGIS (`src/gpkg/qgisExpr.js`): AND/OR/NOT, comparaciones, IN,
+  IS NULL, LIKE/ILIKE, `||`, aritmética, `concat`, `round`, `upper`…
+- **Rótulos** simples y por reglas: campo o expresión, tamaño, color, halo,
+  sobre la línea o en el punto/centroide, rango de escala.
+- **Visibilidad por escala** de la capa y de cada regla → `minzoom`/`maxzoom`.
+
+**Proyecto de QGIS: orden, grupos y capas encendidas/apagadas.** El
+GeoPackage solo guarda el estilo de cada tabla; qué capas estaban encendidas,
+en qué grupo y en qué orden vive en el **proyecto**. FieldDraw lo lee de dos
+sitios (`src/gpkg/qgisProject.js`):
+
+1. un `.qgz` / `.qgs` elegido **junto con** el `.gpkg` (selección múltiple en
+   el mismo diálogo), o elegido después para aplicarlo a lo ya importado;
+2. un proyecto guardado **dentro** del GeoPackage (QGIS: Proyecto → Guardar
+   en → GeoPackage), en la tabla `qgis_projects`.
+
+Con proyecto, las capas entran en el orden del panel de QGIS, con su nombre,
+su casilla y sus grupos (anidados), y con el estilo del proyecto si difiere
+del guardado en el gpkg. Una capa marcada dentro de un grupo desmarcado no se
+ve, igual que en QGIS. Las tablas que el proyecto no usa entran apagadas en un
+grupo «Not in the QGIS project». Si el gpkg se renombró, se empareja por
+nombre de tabla. Sin proyecto: puntos arriba, líneas, polígonos al fondo, y
+las tablas vacías se omiten.
+
+**Grupos en FieldDraw.** Las capas importadas se pueden agrupar aunque no
+vengan de QGIS: el botón 📁 de cada fila las mete en un grupo (o crea uno
+nuevo); la cabecera del grupo tiene casilla (apaga todo el grupo sin tocar
+las casillas de dentro), plegar/desplegar, ▲▼ para mover el bloque entero y ⋯
+para renombrar, desagrupar, anidar o quitar el grupo con sus capas. Los grupos
+se guardan con el proyecto.
+
+**Lo que se aproxima.** Los SVG que no van incrustados en el estilo (rutas
+como `D:/Simbología/…svg`) no viajan con el archivo: se dibuja un sustituto
+según el nombre (rumbo y manteo, flechas dextral/sinestral, punto) y se avisa.
+En QGIS conviene **incrustarlos** (marcador SVG → ▾ → *Embed File*) antes de
+guardar el estilo. Tampoco se reproducen modos de fusión, efectos de dibujo
+(sombras, brillos), orden de dibujo por expresión, geometry generators ni
+rellenos de degradado (se usa su primer color).
 
 Los textos de los atributos se leen como texto aunque otra herramienta los haya
 dejado mal: es lo que pasa con el campo **Notes** del GeoPackage que se descarga
@@ -2036,18 +2094,16 @@ los puntos sin rumbo ni manteo —estaciones y muestras— entran como puntos de
 control con nombre, unidad, muestra, propósito, fecha y altitud en vez de
 descartarse.
 
-Como `line-dasharray` no admite expresiones data-driven en MapLibre, cada patrón
-de guiones se emite como una capa aparte; y como en QGIS gana la primera regla
-que hace match, a cada regla se le resta el filtro de las anteriores para que
-queden mutuamente excluyentes.
+Como `line-dasharray`, `line-cap` y `symbol-spacing` no admiten expresiones
+data-driven en MapLibre, cada valor distinto se emite como una capa aparte. En
+los renderers categorizado y graduado gana la primera categoría que hace match,
+así que a cada una se le resta el filtro de las anteriores; en el
+`RuleRenderer` todas las reglas que hacen match se dibujan, como en QGIS.
 
 Si el GeoPackage viene en otro CRS se intenta reproyectar con proj4 a partir del
-WKT de `gpkg_spatial_ref_sys`; si no se puede, se avisa en pantalla en vez de
-cargar la capa en el lugar equivocado sin decir nada.
-
-Lo que **no** se interpreta todavía: pilas de varias capas de símbolo (los
-ornamentos geológicos —dientes de cabalgamiento, ticks de falla normal— se
-aplanan a su capa base), marcadores SVG, y propiedades data-defined.
+WKT de `gpkg_spatial_ref_sys` (o de la WKT2 de `definition_12_063`, que es
+lo único que QGIS escribe para CRS como OGC:CRS84h); si no se puede, se avisa
+en pantalla en vez de cargar la capa en el lugar equivocado sin decir nada.
 
 **Con Apple Pencil presente, el lápiz siempre dibuja y los dedos siempre
 navegan.** No hay que cambiar de modo, y el rechazo de palma sale gratis: la

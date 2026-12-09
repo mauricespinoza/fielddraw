@@ -194,6 +194,13 @@ let state = {
   layers: defaultLayers(),
   /** Capas traídas de un GeoPackage: {id, table, label, kind, geojson, style} */
   imported: [],
+  /**
+   * Grupos del panel de capas, como los de QGIS: `{id, name, parentId,
+   * visible, collapsed}`. Una capa pertenece a uno por su `groupId`. Las capas
+   * de un grupo van siempre seguidas en `layers`, así que el grupo se dibuja
+   * como un bloque y moverlo es mover el bloque.
+   */
+  layerGroups: [],
   /** Mapas offline MBTiles/PMTiles: descriptores de ./tiles.js */
   tileSets: [],
   /**
@@ -2513,9 +2520,24 @@ export function currentSettings() {
 /** Visibilidad y opacidad de las capas propias y de las importadas (GeoPackage). */
 export function currentLayerState() {
   const propias = new Set([...DRAWING_KINDS, 'contours', 'hillshade', 'basemap', 'imported']);
-  return state.layers
+  const filas = state.layers
     .filter((l) => propias.has(l.kind))
-    .map((l) => ({ id: l.id, visible: l.visible, opacity: l.opacity }));
+    .map((l) => {
+      const fila = { id: l.id, visible: l.visible, opacity: l.opacity };
+      if (l.groupId) fila.groupId = l.groupId;
+      return fila;
+    });
+  /*
+   * Los grupos viajan en la misma lista, como filas marcadas `group: true`.
+   * Así no hace falta otra clave en el almacenamiento ni en el proyecto, y una
+   * versión anterior que lea la lista los ignora sin más (su id no es el de
+   * ninguna capa). Solo los que tienen algo dentro.
+   */
+  const usados = usedGroupIds(state.layers, state.layerGroups);
+  const grupos = state.layerGroups
+    .filter((g) => usados.has(g.id))
+    .map((g) => ({ id: g.id, group: true, name: g.name, parentId: g.parentId || null, visible: g.visible, collapsed: !!g.collapsed }));
+  return [...filas, ...grupos];
 }
 
 /**
@@ -2525,18 +2547,47 @@ export function currentLayerState() {
  */
 export function applyLayerState(list) {
   if (!Array.isArray(list) || !list.length) return;
-  const saved = new Map(list.map((l) => [l.id, l]));
-  set({
-    layers: state.layers.map((l) => {
-      const s = saved.get(l.id);
-      if (!s) return l;
-      return {
-        ...l,
-        visible: typeof s.visible === 'boolean' ? s.visible : l.visible,
-        opacity: Number.isFinite(s.opacity) ? s.opacity : l.opacity,
-      };
-    }),
+  const filas = list.filter((l) => l && !l.group);
+  const guardados = sanitizeGroups(list.filter((l) => l && l.group));
+  const grupos = guardados.length
+    ? [...state.layerGroups.filter((g) => !guardados.some((x) => x.id === g.id)), ...guardados]
+    : state.layerGroups;
+  const existe = new Set(grupos.map((g) => g.id));
+  const saved = new Map(filas.map((l) => [l.id, l]));
+  let layers = state.layers.map((l) => {
+    const s = saved.get(l.id);
+    if (!s) return l;
+    const out = {
+      ...l,
+      visible: typeof s.visible === 'boolean' ? s.visible : l.visible,
+      opacity: Number.isFinite(s.opacity) ? s.opacity : l.opacity,
+    };
+    if (l.kind === 'imported') {
+      if (s.groupId && existe.has(s.groupId)) out.groupId = s.groupId;
+      else delete out.groupId;
+    }
+    return out;
   });
+  /*
+   * El ORDEN de las importadas también se restaura: se vuelven a poner en las
+   * mismas posiciones que ocupan, pero en el orden guardado. Antes cada capa
+   * volvía en el orden en que se importó, y reordenarlas no sobrevivía a
+   * cerrar la app —con una carta de QGIS de cuarenta capas, eso es perder el
+   * trabajo de ordenarla.
+   */
+  const pos = new Map(filas.map((l, i) => [l.id, i]));
+  const huecos = [];
+  layers.forEach((l, i) => {
+    if (l.kind === 'imported' && pos.has(l.id)) huecos.push(i);
+  });
+  if (huecos.length > 1) {
+    const enOrden = huecos.map((i) => layers[i]).sort((a, b) => pos.get(a.id) - pos.get(b.id));
+    layers = layers.slice();
+    huecos.forEach((i, k) => {
+      layers[i] = enOrden[k];
+    });
+  }
+  set({ layers: keepGroupsContiguous(layers, grupos), layerGroups: grupos });
 }
 
 /**
@@ -2644,6 +2695,7 @@ export function resetProject() {
     importStyle: defaultImportStyle(),
     layers: defaultLayers(),
     imported: [],
+    layerGroups: [],
     tileSets: [],
     demSet: null,
     profileSource: 'terrarium',
@@ -3189,19 +3241,412 @@ export function setStraboFilter(category, values) {
 export function addImportedLayers(list) {
   if (!list.length) return;
   const stamp = Date.now().toString(36);
-  const added = list.map((l, i) => ({ ...l, id: `gpkg-${stamp}-${i}` }));
+  const nuevosGrupos = [];
+  const porCamino = new Map();
+  /*
+   * Los grupos llegan como camino de nombres (los de QGIS). Dos capas con el
+   * mismo camino comparten grupo; el mismo nombre bajo otro padre es otro
+   * grupo, como en QGIS.
+   */
+  const grupoDe = (camino) => {
+    let parentId = null;
+    let clave = '';
+    for (const g of camino || []) {
+      clave += `/${g.name}`;
+      if (!porCamino.has(clave)) {
+        const id = `grp-${stamp}-${porCamino.size}`;
+        nuevosGrupos.push({
+          id,
+          name: String(g.name || 'Group'),
+          parentId,
+          visible: g.checked !== false,
+          collapsed: g.expanded === false,
+        });
+        porCamino.set(clave, id);
+      }
+      parentId = porCamino.get(clave);
+    }
+    return parentId;
+  };
+  const added = [];
+  const entries = [];
+  list.forEach((l, i) => {
+    const { visible = true, groups, ...capa } = l;
+    const id = `gpkg-${stamp}-${i}`;
+    added.push({ ...capa, id });
+    const groupId = grupoDe(groups);
+    entries.push({
+      id,
+      kind: 'imported',
+      label: l.label,
+      visible: visible !== false,
+      opacity: 1,
+      ...(groupId ? { groupId } : {}),
+    });
+  });
   // Entran justo debajo del dibujo propio, para no taparlo.
-  const entries = added.map((l) => ({
-    id: l.id,
-    kind: 'imported',
-    label: l.label,
-    visible: true,
-    opacity: 1,
-  }));
   const at = belowDrawing(state.layers);
   const layers = state.layers.slice();
   layers.splice(at, 0, ...entries);
-  set({ imported: [...state.imported, ...added], layers });
+  set({ imported: [...state.imported, ...added], layers, layerGroups: [...state.layerGroups, ...nuevosGrupos] });
+}
+
+/**
+ * Aplica un proyecto de QGIS a capas ya importadas: nombre, estilo,
+ * visibilidad, grupos y orden (el del proyecto, de arriba hacia abajo).
+ * @param {{id, label, style, visible, groups}[]} updates
+ */
+export function applyImportedUpdates(updates) {
+  if (!updates.length) return;
+  const stamp = Date.now().toString(36);
+  const porId = new Map(updates.map((u) => [u.id, u]));
+  const nuevosGrupos = [];
+  const porCamino = new Map();
+  const grupoDe = (camino) => {
+    let parentId = null;
+    let clave = '';
+    for (const g of camino || []) {
+      clave += `/${g.name}`;
+      if (!porCamino.has(clave)) {
+        const id = `grp-${stamp}-${porCamino.size}`;
+        nuevosGrupos.push({ id, name: String(g.name || 'Group'), parentId, visible: g.checked !== false, collapsed: g.expanded === false });
+        porCamino.set(clave, id);
+      }
+      parentId = porCamino.get(clave);
+    }
+    return parentId;
+  };
+  const imported = state.imported.map((l) => {
+    const u = porId.get(l.id);
+    return u ? { ...l, label: u.label, style: u.style } : l;
+  });
+  const filas = new Map();
+  for (const u of updates) {
+    const l = state.layers.find((x) => x.id === u.id);
+    if (!l) continue;
+    const groupId = grupoDe(u.groups);
+    const { groupId: _viejo, ...resto } = l;
+    filas.set(u.id, { ...resto, label: u.label, visible: u.visible !== false, ...(groupId ? { groupId } : {}) });
+  }
+  // Las filas actualizadas, en el orden del proyecto, donde estaba la primera.
+  const sin = state.layers.filter((l) => !filas.has(l.id));
+  let at = state.layers.findIndex((l) => filas.has(l.id));
+  at = sin.indexOf(state.layers.slice(at).find((l) => !filas.has(l.id)));
+  if (at < 0) at = belowDrawing(sin);
+  const enOrden = updates.map((u) => filas.get(u.id)).filter(Boolean);
+  const layers = [...sin.slice(0, at), ...enOrden, ...sin.slice(at)];
+  const grupos = [...state.layerGroups, ...nuevosGrupos];
+  set({ imported, layers: keepGroupsContiguous(layers, grupos), layerGroups: pruneGroups(layers, grupos) });
+}
+
+/* ---------- grupos de capas ---------- */
+
+function sanitizeGroups(list) {
+  const out = [];
+  for (const g of list) {
+    if (!g || typeof g.id !== 'string') continue;
+    out.push({
+      id: g.id,
+      name: String(g.name || 'Group').slice(0, 200),
+      parentId: typeof g.parentId === 'string' ? g.parentId : null,
+      visible: g.visible !== false,
+      collapsed: !!g.collapsed,
+    });
+  }
+  // Un padre que no está, o un ciclo, deja al grupo en la raíz.
+  const ids = new Set(out.map((g) => g.id));
+  for (const g of out) {
+    if (g.parentId && !ids.has(g.parentId)) g.parentId = null;
+    const vistos = new Set([g.id]);
+    let p = g.parentId;
+    while (p) {
+      if (vistos.has(p)) {
+        g.parentId = null;
+        break;
+      }
+      vistos.add(p);
+      p = (out.find((x) => x.id === p) || {}).parentId || null;
+    }
+  }
+  return out;
+}
+
+/** Cadena de grupos de una capa, del más cercano al más externo. */
+export function groupChain(groupId, groups) {
+  const out = [];
+  const porId = new Map(groups.map((g) => [g.id, g]));
+  let g = porId.get(groupId);
+  const vistos = new Set();
+  while (g && !vistos.has(g.id)) {
+    vistos.add(g.id);
+    out.push(g);
+    g = g.parentId ? porId.get(g.parentId) : null;
+  }
+  return out;
+}
+
+/**
+ * ¿Se ve la capa? Como en QGIS: marcada ella y marcados TODOS sus grupos.
+ * Apagar un grupo no toca la casilla de sus capas, así que al volver a
+ * encenderlo cada una vuelve como estaba.
+ */
+export function layerEffectiveVisible(layer, groups = state.layerGroups) {
+  if (!layer || !layer.visible) return false;
+  if (!layer.groupId) return true;
+  return groupChain(layer.groupId, groups).every((g) => g.visible !== false);
+}
+
+/** Grupos con al menos una capa dentro (directa o en un subgrupo). */
+function usedGroupIds(layers, groups) {
+  const usados = new Set();
+  for (const l of layers) {
+    if (!l.groupId) continue;
+    for (const g of groupChain(l.groupId, groups)) usados.add(g.id);
+  }
+  return usados;
+}
+
+function pruneGroups(layers, groups) {
+  const usados = usedGroupIds(layers, groups);
+  return groups.filter((g) => usados.has(g.id));
+}
+
+/** ¿`groupId` está dentro de `ancestorId` (o es él)? */
+function within(groupId, ancestorId, groups) {
+  return groupChain(groupId, groups).some((g) => g.id === ancestorId);
+}
+
+/**
+ * Reordena lo mínimo para que las capas de cada grupo vayan seguidas: cada
+ * capa agrupada se junta con la primera de su grupo más externo, respetando
+ * el orden relativo. Es lo que garantiza que un grupo se pinte como bloque.
+ */
+function keepGroupsContiguous(layers, groups) {
+  const raiz = (l) => {
+    const c = l.groupId ? groupChain(l.groupId, groups) : [];
+    return c.length ? c[c.length - 1].id : null;
+  };
+  const out = [];
+  const colocado = new Set();
+  for (let i = 0; i < layers.length; i++) {
+    const l = layers[i];
+    if (colocado.has(l.id)) continue;
+    const r = raiz(l);
+    if (!r) {
+      out.push(l);
+      colocado.add(l.id);
+      continue;
+    }
+    // Todo el bloque de ese grupo raíz, con su orden interno ordenado por
+    // subgrupo (los subgrupos también tienen que quedar seguidos).
+    const bloque = layers.filter((x) => !colocado.has(x.id) && raiz(x) === r);
+    for (const x of ordenarBloque(bloque, r, groups)) {
+      out.push(x);
+      colocado.add(x.id);
+    }
+  }
+  return out;
+}
+
+function ordenarBloque(bloque, groupId, groups) {
+  const out = [];
+  const hecho = new Set();
+  for (const l of bloque) {
+    if (hecho.has(l.id)) continue;
+    if (l.groupId === groupId) {
+      out.push(l);
+      hecho.add(l.id);
+      continue;
+    }
+    // El hijo directo de `groupId` por el que pasa esta capa.
+    const cadena = groupChain(l.groupId, groups);
+    const idx = cadena.findIndex((g) => g.id === groupId);
+    const hijo = cadena[idx - 1];
+    if (!hijo) {
+      out.push(l);
+      hecho.add(l.id);
+      continue;
+    }
+    const sub = bloque.filter((x) => !hecho.has(x.id) && x.groupId && within(x.groupId, hijo.id, groups));
+    for (const x of ordenarBloque(sub, hijo.id, groups)) {
+      out.push(x);
+      hecho.add(x.id);
+    }
+  }
+  return out;
+}
+
+/** Unidades de un nivel (capas sueltas o bloques de subgrupo) con su rango en `layers`. */
+function unitsAt(layers, groups, parentId) {
+  const units = [];
+  layers.forEach((l, i) => {
+    let key = null;
+    if ((l.groupId || null) === parentId) key = `L:${l.id}`;
+    else if (l.groupId) {
+      const cadena = groupChain(l.groupId, groups);
+      const idx = parentId ? cadena.findIndex((g) => g.id === parentId) : cadena.length;
+      if (idx > 0) key = `G:${cadena[idx - 1].id}`;
+    }
+    if (!key) return;
+    const last = units[units.length - 1];
+    if (last && last.key === key && last.end === i - 1) last.end = i;
+    else units.push({ key, start: i, end: i });
+  });
+  return units;
+}
+
+function swapUnits(layers, a, b) {
+  // a va antes que b
+  return [
+    ...layers.slice(0, a.start),
+    ...layers.slice(b.start, b.end + 1),
+    ...layers.slice(a.end + 1, b.start),
+    ...layers.slice(a.start, a.end + 1),
+    ...layers.slice(b.end + 1),
+  ];
+}
+
+function moveUnit(key, parentId, dir) {
+  const units = unitsAt(state.layers, state.layerGroups, parentId);
+  const i = units.findIndex((u) => u.key === key);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= units.length) return false;
+  const [a, b] = dir > 0 ? [units[i], units[j]] : [units[j], units[i]];
+  set({ layers: swapUnits(state.layers, a, b) });
+  return true;
+}
+
+/** ¿Puede la fila subir (-1) o bajar (+1) dentro de su nivel? */
+export function canMoveLayer(id, dir) {
+  const l = state.layers.find((x) => x.id === id);
+  if (!l) return false;
+  const units = unitsAt(state.layers, state.layerGroups, l.groupId || null);
+  const i = units.findIndex((u) => u.key === `L:${id}`);
+  return i >= 0 && i + dir >= 0 && i + dir < units.length;
+}
+
+export function canMoveGroup(id, dir) {
+  const g = state.layerGroups.find((x) => x.id === id);
+  if (!g) return false;
+  const units = unitsAt(state.layers, state.layerGroups, g.parentId || null);
+  const i = units.findIndex((u) => u.key === `G:${id}`);
+  return i >= 0 && i + dir >= 0 && i + dir < units.length;
+}
+
+export function moveGroup(id, dir) {
+  const g = state.layerGroups.find((x) => x.id === id);
+  if (!g) return;
+  moveUnit(`G:${id}`, g.parentId || null, dir);
+}
+
+export function setGroupVisible(id, visible) {
+  set({ layerGroups: state.layerGroups.map((g) => (g.id === id ? { ...g, visible: !!visible } : g)) });
+}
+
+export function setGroupCollapsed(id, collapsed) {
+  set({ layerGroups: state.layerGroups.map((g) => (g.id === id ? { ...g, collapsed: !!collapsed } : g)) });
+}
+
+export function renameGroup(id, name) {
+  const n = String(name || '').trim();
+  if (!n) return;
+  set({ layerGroups: state.layerGroups.map((g) => (g.id === id ? { ...g, name: n.slice(0, 200) } : g)) });
+}
+
+/** Deshace el grupo: lo de dentro pasa a su padre, en el mismo sitio. */
+export function ungroup(id) {
+  const g = state.layerGroups.find((x) => x.id === id);
+  if (!g) return;
+  const parentId = g.parentId || null;
+  const layers = state.layers.map((l) => {
+    if (l.groupId !== id) return l;
+    const { groupId: _g, ...resto } = l;
+    return parentId ? { ...resto, groupId: parentId } : resto;
+  });
+  const groups = state.layerGroups
+    .filter((x) => x.id !== id)
+    .map((x) => (x.parentId === id ? { ...x, parentId } : x));
+  set({ layers, layerGroups: pruneGroups(layers, groups) });
+}
+
+/** Ids de las capas dentro del grupo (también en sus subgrupos). */
+export function layersInGroup(id) {
+  return state.layers.filter((l) => l.groupId && within(l.groupId, id, state.layerGroups)).map((l) => l.id);
+}
+
+/** Quita el grupo y sus capas importadas del mapa. */
+export function removeGroupWithLayers(id) {
+  const dentro = new Set(layersInGroup(id));
+  const fuera = state.layers.filter((l) => dentro.has(l.id) && l.kind !== 'imported').map((l) => l.id);
+  let layers = state.layers.filter((l) => !dentro.has(l.id) || l.kind !== 'imported');
+  layers = layers.map((l) => {
+    if (!fuera.includes(l.id)) return l;
+    const { groupId: _g, ...resto } = l;
+    return resto;
+  });
+  set({
+    imported: state.imported.filter((l) => !dentro.has(l.id)),
+    layers,
+    layerGroups: pruneGroups(layers, state.layerGroups),
+  });
+}
+
+/**
+ * Mete una capa en un grupo (o la saca, con `groupId` null). Con `newName`
+ * crea el grupo, dentro de `parentId`. La capa se muda junto al resto del
+ * grupo, para que siga siendo un bloque.
+ * @returns {string|null} el id del grupo de destino
+ */
+export function setLayerGroup(layerId, groupId, { newName, parentId = null } = {}) {
+  const l = state.layers.find((x) => x.id === layerId);
+  if (!l || l.kind !== 'imported') return null;
+  let groups = state.layerGroups;
+  let destino = groupId || null;
+  if (newName) {
+    destino = `grp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    groups = [...groups, { id: destino, name: String(newName).trim().slice(0, 200) || 'Group', parentId: parentId || null, visible: true, collapsed: false }];
+  }
+  if (destino && !groups.some((g) => g.id === destino)) return null;
+  const { groupId: _g, ...resto } = l;
+  const movida = destino ? { ...resto, groupId: destino } : resto;
+  let layers = state.layers.filter((x) => x.id !== layerId);
+  // Dónde: al final del bloque del grupo de destino; si está vacío, donde
+  // estaba la capa (o, al salir de un grupo, justo debajo de su bloque).
+  const enDestino = destino
+    ? layers.map((x, i) => (x.groupId && within(x.groupId, destino, groups) ? i : -1)).filter((i) => i >= 0)
+    : [];
+  let at;
+  if (enDestino.length) at = enDestino[enDestino.length - 1] + 1;
+  else if (!destino && l.groupId) {
+    const raiz = groupChain(l.groupId, groups).slice(-1)[0];
+    const bloque = layers.map((x, i) => (x.groupId && within(x.groupId, raiz.id, groups) ? i : -1)).filter((i) => i >= 0);
+    at = bloque.length ? bloque[bloque.length - 1] + 1 : state.layers.indexOf(l);
+  } else at = state.layers.indexOf(l);
+  layers.splice(Math.min(at, layers.length), 0, movida);
+  layers = keepGroupsContiguous(layers, groups);
+  set({ layers, layerGroups: pruneGroups(layers, groups) });
+  return destino;
+}
+
+/** Mete un grupo dentro de otro (o en la raíz con null). */
+export function setGroupParent(id, parentId) {
+  const g = state.layerGroups.find((x) => x.id === id);
+  if (!g) return;
+  const destino = parentId || null;
+  if (destino && within(destino, id, state.layerGroups)) return; // ciclo
+  const groups = state.layerGroups.map((x) => (x.id === id ? { ...x, parentId: destino } : x));
+  // El bloque se muda al final del bloque del nuevo padre.
+  const dentro = state.layers.filter((l) => l.groupId && within(l.groupId, id, groups));
+  let layers = state.layers.filter((l) => !dentro.includes(l));
+  if (destino) {
+    const idx = layers.map((x, i) => (x.groupId && within(x.groupId, destino, groups) ? i : -1)).filter((i) => i >= 0);
+    const at = idx.length ? idx[idx.length - 1] + 1 : state.layers.indexOf(dentro[0]);
+    layers.splice(Math.min(at, layers.length), 0, ...dentro);
+  } else {
+    layers.splice(Math.min(state.layers.indexOf(dentro[0]), layers.length), 0, ...dentro);
+  }
+  layers = keepGroupsContiguous(layers, groups);
+  set({ layers, layerGroups: pruneGroups(layers, groups) });
 }
 
 /**
@@ -3223,12 +3668,16 @@ export function adoptImported(id) {
 
   // Snapshot ancho: la operación toca cuatro colecciones y deshacerla a
   // medias dejaría el proyecto en un estado que nunca existió.
-  pushHistorySnapshot(snapshotOf(['features', 'units', 'imported', 'layers']));
+  pushHistorySnapshot(snapshotOf(['features', 'units', 'imported', 'layers', 'layerGroups']));
   set({
     features: [...state.features, ...r.features],
     units: r.units,
     imported: state.imported.filter((l) => l.id !== id),
     layers: state.layers.filter((l) => l.id !== id),
+    layerGroups: pruneGroups(
+      state.layers.filter((l) => l.id !== id),
+      state.layerGroups,
+    ),
     // La selección apuntaba al dibujo anterior; dejarla sería señalar cosas
     // que ya no son las que se está mirando.
     selection: [],
@@ -3263,9 +3712,11 @@ export function restoreImportedLayers(list) {
 }
 
 export function removeImported(id) {
+  const layers = state.layers.filter((l) => l.id !== id);
   set({
     imported: state.imported.filter((l) => l.id !== id),
-    layers: state.layers.filter((l) => l.id !== id),
+    layers,
+    layerGroups: pruneGroups(layers, state.layerGroups),
   });
 }
 
@@ -3319,7 +3770,15 @@ export function restoreRasterAdjust(raw) {
 }
 
 export function moveLayer(id, dir) {
-  const i = state.layers.findIndex((l) => l.id === id);
+  const l = state.layers.find((x) => x.id === id);
+  if (!l) return;
+  // Con grupos, se mueve entre sus hermanas: una capa suelta salta un grupo
+  // entero, y una agrupada no se sale del suyo (para eso, «Group»).
+  if (l.groupId || state.layerGroups.length) {
+    moveUnit(`L:${id}`, l.groupId || null, dir);
+    return;
+  }
+  const i = state.layers.indexOf(l);
   const j = i + dir;
   if (i < 0 || j < 0 || j >= state.layers.length) return;
   const layers = state.layers.slice();

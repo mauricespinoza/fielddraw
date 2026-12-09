@@ -18,8 +18,10 @@ import {
   isControlPoint,
   labelColumnFor,
 } from '../controlPoints.js';
-import { attributeValue } from './text.js';
+import { attributeValue, blobAsText } from './text.js';
 import { decodeGeoPackageBinary, encodeGeoPackageBinary, envelopeOf } from './wkb.js';
+import { parseLayerStyleNode, parseQML } from './qgisStyle.js';
+import { flattenTree, parseQgisProject, projectTextFrom } from './qgisProject.js';
 import {
   buildControlPointQML,
   buildControlPointSLD,
@@ -30,7 +32,6 @@ import {
   buildPolygonQML,
   buildPolygonSLD,
   comboLabel,
-  parseQML,
 } from './qml.js';
 
 let sqlPromise = null;
@@ -551,14 +552,37 @@ function kindFromGeometry(g) {
   return null;
 }
 
+/**
+ * Definición del CRS: la WKT1 de `definition` o, si viene vacía o como
+ * «undefined» (QGIS con CRS sin equivalente WKT1, p. ej. OGC:CRS84h), la WKT2
+ * de la extensión `definition_12_063`.
+ */
+function srsDefinition(db, srsId) {
+  const row = rowsOf(db, `SELECT * FROM gpkg_spatial_ref_sys WHERE srs_id = ?`, [srsId])[0] || {};
+  const usable = (d) => typeof d === 'string' && d.trim() && d.trim().toLowerCase() !== 'undefined';
+  if (usable(row.definition)) return row.definition.trim();
+  if (usable(row.definition_12_063)) return row.definition_12_063.trim();
+  return '';
+}
+
+/**
+ * ¿Es WGS 84 en grados? Entonces no hay nada que reproyectar: en un
+ * GeoPackage x es siempre la longitud, sea cual sea el orden de ejes que
+ * declare el CRS. Cubre EPSG:4326 escrito a mano y variantes 3D como OGC:CRS84h.
+ */
+function isWgs84Geographic(def) {
+  const t = def.toUpperCase();
+  return /^(GEOGCS|GEOGCRS|GEODCRS|GEOGRAPHICCRS)\[/.test(t) && /WGS[ _]?(19)?84|WORLD GEODETIC SYSTEM 1984/.test(t);
+}
+
 /** Reproyecta in situ; devuelve false si no se pudo construir la transformación. */
 async function makeReprojector(db, srsId, warnings) {
   if (srsId === 4326 || srsId === 0 || srsId === -1) return null;
-  const rows = rowsOf(db, `SELECT definition, organization, organization_coordsys_id FROM gpkg_spatial_ref_sys WHERE srs_id = ?`, [srsId]);
-  const def = rows[0] && rows[0].definition;
+  const def = srsDefinition(db, srsId);
+  if (def && isWgs84Geographic(def)) return null;
   try {
     const proj4 = await loadProj4();
-    const source = def && def !== 'undefined' ? def : `EPSG:${srsId}`;
+    const source = def || `EPSG:${srsId}`;
     const fwd = proj4(source, 'EPSG:4326');
     // Prueba de humo: si la transformación no produce números, no sirve.
     const probe = fwd.forward([0, 0]);
@@ -580,15 +604,144 @@ function mapCoords(coords, fn) {
   return coords.map((c) => mapCoords(c, fn));
 }
 
+/** ¿El CRS es geográfico (grados)? Lo dice su definición WKT, o el código. */
+function isGeographic(db, srsId) {
+  if (srsId === 4326 || srsId === 4258 || srsId === 4674 || srsId === 0) return true;
+  const text = srsDefinition(db, srsId).toUpperCase();
+  return text.startsWith('GEOGCS') || text.startsWith('GEOGCRS') || text.startsWith('GEODCRS');
+}
+
+/** Orden por omisión sin proyecto: puntos arriba, luego líneas, polígonos al fondo. */
+const KIND_RANK = { point: 0, line: 1, polygon: 2 };
+
+/**
+ * Proyecto de QGIS guardado dentro del GeoPackage (`qgis_projects`). Si hay
+ * varios, el modificado más recientemente.
+ */
+async function embeddedProject(db, warnings) {
+  if (!tableExists(db, 'qgis_projects')) return null;
+  const rows = rowsOf(db, `SELECT name, metadata, content FROM qgis_projects`);
+  if (!rows.length) return null;
+  const fecha = (r) => {
+    const m = /last_modified_time[^\d]*([\d\-T:.]+)/.exec(String(r.metadata || ''));
+    return m ? m[1] : '';
+  };
+  rows.sort((a, b) => (fecha(b) > fecha(a) ? 1 : -1));
+  const row = rows[0];
+  try {
+    const bytes = row.content instanceof Uint8Array ? row.content : new TextEncoder().encode(String(row.content || ''));
+    const { readZip } = await import('../zip.js');
+    const text = await projectTextFrom(new Blob([bytes]), readZip);
+    const project = parseQgisProject(text);
+    project.label = row.name || project.title || 'QGIS project';
+    if (rows.length > 1) {
+      warnings.push(`The GeoPackage holds ${rows.length} QGIS projects; “${project.label}” was used.`);
+    }
+    return project;
+  } catch (err) {
+    warnings.push(`The QGIS project saved in the GeoPackage could not be read (${err.message}); layers are shown without it.`);
+    return null;
+  }
+}
+
+/** Estilo de una capa a partir de un QML o de un nodo de proyecto; null si no se pudo. */
+function styleFrom({ qml, node }, t, warnings, where) {
+  try {
+    const style = node
+      ? parseLayerStyleNode(node, { kind: t.kind, mapUnitMetres: t.mapUnitMetres })
+      : parseQML(qml, { kind: t.kind, mapUnitMetres: t.mapUnitMetres });
+    // Rótulos de un campo que la capa no tiene (QGIS los deja vacíos sin decir nada).
+    style.labels = (style.labels || []).filter((l) => !l.field || t.fields.has(l.field));
+    for (const w of style.warnings) warnings.push(`“${where}”: ${w}`);
+    return style;
+  } catch (err) {
+    warnings.push(`“${where}”: could not read its QGIS style (${err.message}); the default style is used instead.`);
+    return null;
+  }
+}
+
+/**
+ * Empareja las capas de un proyecto de QGIS con tablas de un GeoPackage.
+ *
+ * @param {object} project lo que devuelve `parseQgisProject`
+ * @param {Map<string, object>} tables tabla → `{table, kind, fields, mapUnitMetres, qml}`
+ * @param {string} [fileName] nombre del .gpkg, para preferir las capas que lo citan
+ * @returns {{ matched: {table, label, style, visible, groups, projectLayerId}[],
+ *             outside: string[], used: Set<string>, warnings: string[] }}
+ */
+export function matchProject(project, tables, fileName) {
+  const warnings = [];
+  const flat = flattenTree(project.tree);
+  const byLower = new Map([...tables.keys()].map((k) => [k.toLowerCase(), k]));
+  const tableNames = [...tables.keys()];
+  const base = (f) => String(f || '').toLowerCase().replace(/\.(gpkg|geopackage)$/, '');
+  const ourFile = base(fileName);
+
+  // ¿Alguna capa del proyecto cita este archivo por su nombre? Si ninguna lo
+  // hace (el .gpkg se renombró), se empareja solo por nombre de tabla.
+  const cites = [...project.layers.values()].some((l) => ourFile && base(l.source.file) === ourFile);
+
+  const matched = [];
+  const outside = [];
+  const outsideIds = [];
+  const used = new Set();
+  for (const entry of flat) {
+    const ml = project.layers.get(entry.layerId);
+    if (!ml) continue;
+    const src = ml.source;
+    const fileOk = !cites || base(src.file) === ourFile;
+    let table = null;
+    if (fileOk && ml.type !== 'raster' && /ogr|^$/.test(ml.provider)) {
+      if (src.layername != null) table = tables.has(src.layername) ? src.layername : byLower.get(src.layername.toLowerCase()) || null;
+      else if (src.layerid != null && /\.(gpkg|geopackage)$/i.test(src.file)) table = tableNames[src.layerid] || null;
+    }
+    if (!table) {
+      outside.push(entry.name || ml.name || entry.layerId);
+      outsideIds.push(entry.layerId);
+      continue;
+    }
+    const t = tables.get(table);
+    used.add(table);
+    // Una capa del proyecto sin renderer (raro, pero pasa con .qgs hechos a
+    // mano o recortados) usa el estilo guardado en el GeoPackage.
+    const hasRenderer = ml.node && ml.node.children.some((c) => c.name === 'renderer-v2');
+    const style = (hasRenderer && styleFrom({ node: ml.node }, t, warnings, entry.name || table)) ||
+      (t.qml ? styleFrom({ qml: t.qml }, t, warnings, entry.name || table) : null);
+    matched.push({
+      table,
+      label: entry.name || ml.name || table,
+      style,
+      visible: entry.checked,
+      groups: entry.groups,
+      projectLayerId: entry.layerId,
+    });
+  }
+  if (project.order) {
+    warnings.push('The project used a custom layer order; layers follow the order of the layers panel instead.');
+  }
+  return { matched, outside, outsideIds, used, warnings };
+}
+
 /**
  * Lee un GeoPackage completo: geometrías, atributos y el estilo QGIS de cada
  * tabla. Devuelve una capa por tabla de features, lista para entrar al mapa.
+ *
+ * Con un proyecto de QGIS —elegido junto al archivo o guardado dentro de él—
+ * las capas salen con el nombre, el orden, los grupos, el estilo y la
+ * visibilidad que tenían en QGIS. Sin proyecto no hay forma de saber qué
+ * estaba encendido: se encienden todas, puntos arriba y polígonos al fondo.
+ *
+ * @param {ArrayBuffer} arrayBuffer
+ * @param {{ project?: object, fileName?: string }} [opts]
+ * @returns {Promise<{layers: object[], warnings: string[], project: {label: string, source: string}|null}>}
  */
-export async function importGeoPackage(arrayBuffer) {
+export async function importGeoPackage(arrayBuffer, { project = null, fileName = '' } = {}) {
   const SQL = await loadSql();
   const db = new SQL.Database(new Uint8Array(arrayBuffer));
-  const layers = [];
   const warnings = [];
+  const tables = new Map();
+  let usedProject = null;
+  const layers = [];
 
   try {
     if (!tableExists(db, 'gpkg_contents')) {
@@ -619,8 +772,15 @@ export async function importGeoPackage(arrayBuffer) {
       const srsId = Number(gc.srs_id ?? c.srs_id ?? 4326);
       const reproject = await makeReprojector(db, srsId, warnings);
 
-      const rows = rowsOf(db, `SELECT * FROM "${table}"`);
+      let rows;
+      try {
+        rows = rowsOf(db, `SELECT * FROM "${table.replace(/"/g, '""')}"`);
+      } catch (err) {
+        warnings.push(`"${table}": could not be read (${err.message}); skipped.`);
+        continue;
+      }
       const features = [];
+      const fields = new Set();
       let badGeoms = 0;
       let kind = geomKindOf(gc.geometry_type_name);
 
@@ -635,7 +795,14 @@ export async function importGeoPackage(arrayBuffer) {
           continue;
         }
         if (!geometry) continue;
-        if (reproject) geometry = { ...geometry, coordinates: mapCoords(geometry.coordinates, reproject) };
+        if (reproject) {
+          try {
+            geometry = { ...geometry, coordinates: mapCoords(geometry.coordinates, reproject) };
+          } catch {
+            badGeoms++;
+            continue;
+          }
+        }
         if (!kind) kind = kindFromGeometry(geometry);
 
         const properties = {};
@@ -647,39 +814,148 @@ export async function importGeoPackage(arrayBuffer) {
         }
         features.push({ type: 'Feature', properties, geometry });
       }
+      for (const k of Object.keys(rows[0] || {})) if (k !== geomCol) fields.add(k);
       if (badGeoms > 0) warnings.push(`"${table}": ${badGeoms} unreadable geometry/geometries skipped.`);
 
-      let style = null;
+      let qml = null;
       if (hasStyles) {
         const st = rowsOf(
           db,
-          `SELECT styleQML, styleSLD FROM layer_styles WHERE f_table_name = ? ORDER BY useAsDefault DESC, id ASC`,
+          `SELECT styleQML, styleSLD FROM layer_styles WHERE f_table_name = ? ORDER BY useAsDefault DESC, id DESC`,
           [table],
         )[0];
-        if (st && st.styleQML) {
-          try {
-            style = parseQML(st.styleQML);
-            for (const w of style.warnings) warnings.push(`"${table}": ${w}`);
-          } catch (err) {
-            warnings.push(`"${table}": could not read the QML (${err.message}); the default style is used instead.`);
-          }
-        } else if (st && st.styleSLD) {
+        // El QML es XML: se lee tal cual. Pasarlo por `attributeValue` decodificaba
+        // `&quot;` antes de parsear y rompía los `filter="…"` de las reglas.
+        if (st && st.styleQML) qml = st.styleQML instanceof Uint8Array ? blobAsText(st.styleQML) : String(st.styleQML);
+        else if (st && st.styleSLD) {
           warnings.push(`"${table}": the layer only carries SLD, which is not interpreted yet; the default style is used instead.`);
         }
       }
 
-      layers.push({
+      tables.set(table, {
         table,
         label: c.identifier || table,
         kind: kind || 'line',
         srsId,
+        mapUnitMetres: isGeographic(db, srsId) ? 111320 : 1,
+        fields,
+        qml,
         geojson: { type: 'FeatureCollection', features },
-        style,
       });
     }
+
+    usedProject = project || (await embeddedProject(db, warnings));
   } finally {
     db.close();
   }
 
-  return { layers, warnings };
+  const makeLayer = (t, extra) => ({
+    table: t.table,
+    label: t.label,
+    kind: t.kind,
+    srsId: t.srsId,
+    mapUnitMetres: t.mapUnitMetres,
+    sourceFile: fileName || '',
+    geojson: t.geojson,
+    style: null,
+    visible: true,
+    groups: [],
+    ...extra,
+  });
+
+  if (usedProject) {
+    const r = matchProject(usedProject, tables, fileName);
+    warnings.push(...r.warnings);
+    for (const m of r.matched) {
+      const t = tables.get(m.table);
+      layers.push(makeLayer(t, { label: m.label, style: m.style, visible: m.visible, groups: m.groups }));
+    }
+    if (r.outside.length) {
+      const list = r.outside.slice(0, 6).join(', ');
+      warnings.push(
+        `${r.outside.length} layer(s) of the QGIS project are not in this GeoPackage (other files, rasters or web maps) and were not imported: ${list}${r.outside.length > 6 ? ', …' : ''}.`,
+      );
+    }
+    // Lo que el proyecto no usa no se veía en QGIS: entra, pero apagado y al fondo.
+    const rest = [...tables.values()].filter((t) => !r.used.has(t.table) && t.geojson.features.length);
+    for (const t of rest) {
+      layers.push(
+        makeLayer(t, {
+          style: t.qml ? styleFrom({ qml: t.qml }, t, warnings, t.label) : null,
+          visible: false,
+          groups: [{ name: 'Not in the QGIS project', checked: true, expanded: false }],
+        }),
+      );
+    }
+    if (!r.matched.length) {
+      warnings.push('No layer of the QGIS project points to this GeoPackage; check that you chose the right .qgz.');
+    }
+  } else {
+    const all = [...tables.values()];
+    const empty = all.filter((t) => t.geojson.features.length === 0);
+    const full = all.filter((t) => t.geojson.features.length > 0);
+    full.sort((a, b) => (KIND_RANK[a.kind] ?? 1) - (KIND_RANK[b.kind] ?? 1));
+    for (const t of full) {
+      layers.push(makeLayer(t, { style: t.qml ? styleFrom({ qml: t.qml }, t, warnings, t.label) : null }));
+    }
+    if (empty.length) {
+      warnings.push(`${empty.length} empty layer(s) skipped: ${empty.slice(0, 5).map((t) => t.label).join(', ')}${empty.length > 5 ? ', …' : ''}.`);
+    }
+  }
+
+  return {
+    layers,
+    warnings,
+    project: usedProject ? { label: usedProject.label || usedProject.title || 'QGIS project', source: project ? 'file' : 'embedded' } : null,
+  };
+}
+
+/**
+ * Aplica un proyecto de QGIS a capas YA importadas de un GeoPackage (cuando
+ * el .qgz se elige después). Devuelve, en el orden del proyecto, los cambios
+ * de cada capa que se pudo emparejar.
+ *
+ * @param {object} project `parseQgisProject`
+ * @param {object[]} imported capas importadas del store
+ * @returns {{ updates: {id, label, style, visible, groups}[], outside: string[], warnings: string[] }}
+ */
+export function applyProjectToImported(project, imported) {
+  const warnings = [];
+  const updates = [];
+  const outside = new Map();
+  // Por archivo de origen: el proyecto puede citar varios GeoPackages.
+  const byFile = new Map();
+  for (const l of imported) {
+    if (!l.table) continue;
+    const k = l.sourceFile || '';
+    if (!byFile.has(k)) byFile.set(k, []);
+    byFile.get(k).push(l);
+  }
+  const taken = new Set();
+  const seen = new Set();
+  for (const [file, list] of byFile) {
+    const tables = new Map();
+    for (const l of list) {
+      if (tables.has(l.table)) continue;
+      const fields = new Set();
+      for (const f of (l.geojson && l.geojson.features) || []) {
+        for (const k of Object.keys(f.properties || {})) fields.add(k);
+        if (fields.size > 200) break;
+      }
+      tables.set(l.table, { table: l.table, kind: l.kind, mapUnitMetres: l.mapUnitMetres || 1, fields, qml: null });
+    }
+    const r = matchProject(project, tables, file);
+    warnings.push(...r.warnings);
+    r.outsideIds.forEach((id, i) => outside.set(id, r.outside[i]));
+    for (const m of r.matched) {
+      seen.add(m.projectLayerId);
+      const l = list.find((x) => x.table === m.table && !taken.has(x.id));
+      if (!l) continue;
+      taken.add(l.id);
+      updates.push({ id: l.id, label: m.label, style: m.style || l.style, visible: m.visible, groups: m.groups });
+    }
+  }
+  // Lo que salió «fuera» para un archivo pero se emparejó con otro, no está fuera.
+  for (const id of seen) outside.delete(id);
+  return { updates, outside: [...new Set(outside.values())], warnings };
 }

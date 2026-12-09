@@ -29,8 +29,8 @@
     <div id="summary">ejecutando…</div>
 
     <script type="module">
-      // Estas pruebas no pueden correr en Node: parseQML necesita DOMParser y
-      // el GeoPackage necesita el wasm de sql.js.
+      // El GeoPackage necesita el wasm de sql.js. (El lector de QML ya no usa
+      // DOMParser: sus pruebas a fondo están en test/qgis.test.mjs.)
       const results = document.getElementById('results');
       let fails = 0;
       const section = (t) => { const h = document.createElement('h2'); h.textContent = t; results.appendChild(h); };
@@ -106,12 +106,13 @@
         const s = parseQML(qml);
         ok('renderer categorizado', s.rendererType === 'categorizedSymbol');
         ok('3 reglas', s.rules.length === 3, `-> ${s.rules.length}`);
-        const falla = s.rules.find((r) => eq(r.filter, ['==', ['get', 'tipo'], 'falla']));
+        const falla = s.rules.find((r) => eq(r.filter, ['==', ['to-string', ['get', 'tipo']], 'falla']));
+        const fl = falla && falla.symbol.layers[0];
         ok('filtro por categoría', !!falla, JSON.stringify(s.rules.map((r) => r.filter)));
-        ok('color con cola rgb: se lee bien', falla && falla.symbol.color === '#e31a1c', falla && falla.symbol.color);
-        ok('line_style dash => guiones', falla && eq(falla.symbol.dash, [4, 2]), JSON.stringify(falla && falla.symbol.dash));
-        ok('0.86 mm => ~3.25 px', falla && Math.abs(falla.symbol.width - 0.86 * 96 / 25.4) < 0.01, String(falla && falla.symbol.width));
-        ok('data_defined_properties no contamina', falla && falla.symbol.color !== undefined);
+        ok('color con cola rgb: se lee bien', fl && fl.color === '#e31a1c', fl && fl.color);
+        ok('line_style dash => guiones', fl && eq(fl.dash, [4, 2]), JSON.stringify(fl && fl.dash));
+        ok('0.86 mm => ~3.25 px', fl && Math.abs(fl.width - 0.86 * 96 / 25.4) < 0.01, String(fl && fl.width));
+        ok('data_defined_properties no contamina', fl && fl.color !== undefined);
         ok('la categoría comodín queda al final', s.rules[s.rules.length - 1].filter === null,
            JSON.stringify(s.rules[s.rules.length - 1].filter));
         const { layers } = buildImportedLayers({ id: 'x', sourceId: 's', kind: 'line', style: s });
@@ -138,9 +139,10 @@
 </qgis>`;
         const s = parseQML(qml);
         ok('singleSymbol => 1 regla sin filtro', s.rules.length === 1 && s.rules[0].filter === null);
-        ok('relleno naranja', s.rules[0].symbol.color === '#ff7f00', s.rules[0].symbol.color);
-        ok('alfa 128 => ~0.5', Math.abs(s.rules[0].symbol.opacity - 128 / 255) < 0.01);
-        ok('contorno segmentado', eq(s.rules[0].symbol.outlineDash, [4, 2]));
+        const [relleno, contorno] = s.rules[0].symbol.layers;
+        ok('relleno naranja', relleno.color === '#ff7f00', relleno.color);
+        ok('alfa 128 => ~0.5', Math.abs(relleno.opacity - 128 / 255) < 0.01);
+        ok('contorno segmentado', contorno.t === 'line' && eq(contorno.dash, [4, 2]));
       }
 
       /* ------------------------------------------------ graduado por rangos */
@@ -158,7 +160,7 @@
 </renderer-v2></qgis>`;
         const s = parseQML(qml);
         ok('2 rangos', s.rules.length === 2);
-        ok('filtro de rango', eq(s.rules[0].filter, ['all', ['>=', ['get', 'dip'], 0], ['<=', ['get', 'dip'], 30]]),
+        ok('filtro de rango', eq(s.rules[0].filter, ['all', ['!=', ['get', 'dip'], null], ['>=', ['to-number', ['get', 'dip'], 0], 0], ['<=', ['to-number', ['get', 'dip'], 0], 30]]),
            JSON.stringify(s.rules[0].filter));
       }
 
@@ -187,8 +189,9 @@
         ok('user_version 10300', dv.getUint32(60, false) === 10300);
 
         const res = await gpkg.importGeoPackage(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-        ok('sin advertencias', res.warnings.length === 0, JSON.stringify(res.warnings));
-        ok('3 capas: líneas, polígonos y medidas', res.layers.length === 3, String(res.layers.length));
+        // La tabla de medidas va vacía en esta prueba: se omite y se avisa.
+        ok('solo el aviso de capas vacías', res.warnings.length === 1 && /empty layer/.test(res.warnings[0]), JSON.stringify(res.warnings));
+        ok('2 capas: líneas y polígonos', res.layers.length === 2, String(res.layers.length));
         const lines = res.layers.find((l) => l.table === 'geol_lines');
         const polys = res.layers.find((l) => l.table === 'geol_polygons');
         ok('tipos de geometría', lines.kind === 'line' && polys.kind === 'polygon');
@@ -200,15 +203,15 @@
         const r = lines.style.rules.find((x) => JSON.stringify(x.filter).includes('thrust-fault'));
         // Todas las fallas comparten FAULT_COLOR (#0000ff): el tipo se
         // distingue por el ornamento, no por el color. Ver symbology.js.
-        ok('color de falla inversa', r.symbol.color === '#0000ff', r.symbol.color);
-        ok('observado sin guiones', r.symbol.dash === null);
+        ok('color de falla inversa', r.symbol.layers[0].color === '#0000ff', r.symbol.layers[0].color);
+        ok('observado sin guiones', r.symbol.layers[0].dash === null);
         ok('filtro tipo+certeza reconstruido',
-           eq(r.filter, ['all', ['==', ['get', 'type'], 'thrust-fault'], ['==', ['get', 'certainty'], 'observed']]),
+           eq(r.filter, ['all', ['==', ['to-string', ['get', 'type']], 'thrust-fault'], ['==', ['to-string', ['get', 'certainty']], 'observed']]),
            JSON.stringify(r.filter));
         const rc = lines.style.rules.find((x) => JSON.stringify(x.filter).includes('dike'));
-        ok('cubierto => punteado', Array.isArray(rc.symbol.dash));
+        ok('cubierto => punteado', Array.isArray(rc.symbol.layers[0].dash));
         ok('polígono con relleno semitransparente',
-           polys.style.rules[0].symbol.kind === 'fill' && Math.abs(polys.style.rules[0].symbol.opacity - 115 / 255) < 0.01);
+           polys.style.rules[0].symbol.layers[0].t === 'fill' && Math.abs(polys.style.rules[0].symbol.layers[0].opacity - 115 / 255) < 0.01);
       }
 
       /* ------------------------------------------------- MBTiles / PMTiles */

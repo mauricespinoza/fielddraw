@@ -92,12 +92,17 @@
     <link rel="modulepreload" href="./src/geotiff.js" />
     <link rel="modulepreload" href="./src/gpkg/index.js" />
     <link rel="modulepreload" href="./src/gpkg/qml.js" />
+    <link rel="modulepreload" href="./src/gpkg/qgisExpr.js" />
+    <link rel="modulepreload" href="./src/gpkg/qgisProject.js" />
+    <link rel="modulepreload" href="./src/gpkg/qgisStyle.js" />
+    <link rel="modulepreload" href="./src/gpkg/xml.js" />
     <link rel="modulepreload" href="./src/gpkg/text.js" />
     <link rel="modulepreload" href="./src/gpkg/wkb.js" />
     <link rel="modulepreload" href="./src/hiking.js" />
     <link rel="modulepreload" href="./src/idb.js" />
     <link rel="modulepreload" href="./src/importedFiles.js" />
     <link rel="modulepreload" href="./src/importedStyle.js" />
+    <link rel="modulepreload" href="./src/qgisSymbols.js" />
     <link rel="modulepreload" href="./src/mapExport.js" />
     <link rel="modulepreload" href="./src/mapFrame.js" />
     <link rel="modulepreload" href="./src/mapView.js" />
@@ -190,7 +195,7 @@
       <div class="splash-card">
         <img class="splash-icon" src="./icons/favicon.svg" width="112" height="112" alt="" />
         <div class="splash-name"><span class="brand-name-a">Field</span><span class="brand-name-b">Draw</span></div>
-        <div class="splash-version" id="splash-version">v1.3.1</div>
+        <div class="splash-version" id="splash-version">v1.4.0</div>
         <div class="splash-bar" aria-hidden="true"><i></i></div>
       </div>
     </div>
@@ -631,7 +636,7 @@
             <path d="M6 10.3h.01M9 10.3h.01M12 10.3h.01M15 10.3h.01M18 10.3h.01M6 13.3h.01M9 13.3h.01M12 13.3h.01M15 13.3h.01M18 13.3h.01M8 16.3h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
           </svg>
         </button>
-        <input type="file" id="file-gpkg" accept=".gpkg,.geopackage,.mbtiles,.pmtiles" hidden />
+        <input type="file" id="file-gpkg" accept=".gpkg,.geopackage,.mbtiles,.pmtiles,.qgz,.qgs" multiple hidden />
         <input type="file" id="file-dem" accept=".pmtiles,.mbtiles" hidden />
         <input type="file" id="file-project" accept=".json,.fdproj,.geojson,.zip,.gz" hidden />
       </div>
@@ -859,6 +864,10 @@
         <p class="hint">
           <strong>.gpkg</strong> — GeoPackage: geometries, attributes and the QGIS symbology of
           each table.<br />
+          <strong>.qgz</strong> · <strong>.qgs</strong> — the QGIS project, chosen
+          <em>together with</em> the .gpkg (or afterwards): layers come with the names, order,
+          groups and on/off state they had in QGIS. A project saved inside the GeoPackage is
+          read on its own.<br />
           <strong>.pmtiles</strong> · <strong>.mbtiles</strong> — offline map tiles, raster or
           vector, as a basemap.
         </p>
