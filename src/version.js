@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.3.1';
+export const APP_VERSION = '1.4.0';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,16 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.4.0',
+    highlights: [
+      'Uploading to StraboSpot now shows a progress bar with the percentage, keeps the screen on while it runs, and tells you to keep FieldDraw open: a web page cannot upload in the background, so switching to another app (YouTube, etc.) or locking the phone pauses it. If it is cut anyway, it retries up to 3 times, waiting for you to come back.',
+    ],
+    items: [
+      'Progress bar on the three uploads: edits to the open dataset (⬆), a new dataset, and adding to an existing one. The bar follows the bytes actually sent during the upload and the steps around it (check, backup, verify, update).',
+      'The ⟳ button that checks a dataset for changes is bigger, so it is easier to tell from ⬆ and to hit.',
+    ],
+  },
   {
     version: '1.3.1',
     highlights: [
