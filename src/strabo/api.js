@@ -113,6 +113,30 @@ async function request(method, url, { body, auth: needsAuth = true, timeout = 60
   }
 }
 
+/**
+ * POST con progreso de subida. `fetch` no lo da; `XMLHttpRequest` sí
+ * (`upload.onprogress`), y llega con las mismas cabeceras CORS. Devuelve el
+ * estado y el texto, y deja el manejo de errores a quien llama.
+ */
+function xhrPost(url, bodyText, { timeout, onProgress }) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.timeout = timeout;
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.setRequestHeader('Authorization', authHeader());
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText || '' });
+    // Los tres son lo mismo para quien llama: la petición no terminó.
+    xhr.onerror = () => reject(Object.assign(new Error('network error'), { name: 'NetworkError' }));
+    xhr.onabort = () => reject(Object.assign(new Error('aborted'), { name: 'NetworkError' }));
+    xhr.ontimeout = () => reject(Object.assign(new Error('timeout'), { name: 'AbortError' }));
+    xhr.send(bodyText);
+  });
+}
+
 /* ---------------------------------------------------------------- sesión */
 
 /**
@@ -220,18 +244,54 @@ export async function createProject(name) {
  * todos los spots del dataset**. No hay forma de añadir sin reenviar todo. Por
  * eso la app solo sube a datasets que acaba de crear, nunca a uno existente.
  */
-export async function uploadSpots(datasetId, featureCollection) {
+export async function uploadSpots(datasetId, featureCollection, { onProgress } = {}) {
   const url = `${DB}/datasetspots/${datasetId}`;
-  // Reenviar la MISMA colección es seguro: reemplaza el dataset por lo mismo.
-  // Un corte de red a medio envío (frecuente en el teléfono, y al volver de
-  // la hoja de descarga del respaldo en iOS) se reintenta una vez.
-  try {
-    await request('POST', url, { body: featureCollection, timeout: 120000 });
-  } catch (err) {
-    if (!err.network) throw err;
-    await new Promise((r) => setTimeout(r, 2000));
-    await request('POST', url, { body: featureCollection, timeout: 120000 });
+  const body = JSON.stringify(featureCollection);
+  const intentos = 3;
+  /*
+   * Reenviar la MISMA colección es seguro: reemplaza el dataset por lo mismo.
+   * Un navegador no puede seguir enviando con la pantalla apagada o con otra
+   * app delante (iOS suspende la página y corta la petición), así que un corte
+   * se reintenta: si la página está oculta, esperando a que vuelva.
+   */
+  for (let intento = 1; ; intento++) {
+    try {
+      if (onProgress) onProgress(0);
+      const { status } = await xhrPost(url, body, { timeout: 180000, onProgress: onProgress || (() => {}) });
+      if (status === 401) throw new Error('StraboSpot rejected the credentials (HTTP 401).');
+      if (status < 200 || status >= 300) throw new Error(`StraboSpot returned HTTP ${status} for POST /db/datasetspots/${datasetId}`);
+      if (onProgress) onProgress(1);
+      return;
+    } catch (err) {
+      const red = err.name === 'NetworkError' || err.name === 'AbortError';
+      if (!red) throw err;
+      if (intento >= intentos) {
+        const e = new Error(
+          err.name === 'AbortError'
+            ? 'StraboSpot did not respond in time. Keep FieldDraw open and in front while it uploads.'
+            : 'The connection to StraboSpot was lost while uploading. Keep FieldDraw open and in front ' +
+              '(switching to another app pauses the upload) and try again.',
+        );
+        e.network = true;
+        throw e;
+      }
+      await waitUntilVisible();
+      await new Promise((r) => setTimeout(r, 1500));
+    }
   }
+}
+
+/** Espera a que la página vuelva a estar a la vista (no hace nada si ya lo está). */
+function waitUntilVisible() {
+  if (typeof document === 'undefined' || document.visibilityState === 'visible') return Promise.resolve();
+  return new Promise((resolve) => {
+    const listo = () => {
+      if (document.visibilityState !== 'visible') return;
+      document.removeEventListener('visibilitychange', listo);
+      resolve();
+    };
+    document.addEventListener('visibilitychange', listo);
+  });
 }
 
 /**

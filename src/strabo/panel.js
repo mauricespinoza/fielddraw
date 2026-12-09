@@ -21,6 +21,7 @@ import { mergeGeologicUnitTags } from './mapping.js';
 import { featuresToSpots, uploadBreakdown, uploadableCount } from './upload.js';
 import { baselineOf, planIsEmpty, planUpdate } from './sync.js';
 import { assembleCollection, buildPush, spotIdsOf } from './push.js';
+import { keepAwake, release as releaseAwake } from '../keepAwake.js';
 import { downloadBlob } from '../persistence.js';
 
 /**
@@ -281,6 +282,7 @@ function renderDatasets() {
         : 'Sign in to StraboSpot to check for changes',
       () => checkStraboUpdate(d.key),
     );
+    upd.classList.add('strabo-refresh');
     upd.disabled = !api.isAuthenticated() || !d.datasetId;
     li.append(sw, txt, upd);
     // Subir solo tiene sentido en el dataset que se está editando.
@@ -1153,6 +1155,19 @@ function backupName(d) {
 }
 
 /**
+ * Una subida no puede seguir en segundo plano: un navegador suspende la página
+ * (y corta la petición) al pasar a otra app o apagar la pantalla, y ninguna
+ * API web de fondo —Background Fetch, Background Sync— cubre un envío así en
+ * iOS. Lo que sí se hace: pantalla encendida (`keepAwake`), una barra de
+ * progreso y este aviso; y, si aun así se corta, `uploadSpots` reintenta al
+ * volver.
+ */
+const KEEP_OPEN =
+  'Keep FieldDraw open with the screen on until this finishes. Switching to another app ' +
+  '(YouTube, etc.) or locking the phone pauses the upload.';
+const step = (text, progress) => onBusy(text, { progress, hint: KEEP_OPEN });
+
+/**
  * Espera a que la descarga del respaldo deje la página en primer plano.
  *
  * En iOS (sobre todo con FieldDraw en la pantalla de inicio) descargar un
@@ -1179,7 +1194,8 @@ async function confirmPush() {
   const d = store.getState().straboDatasets.find((x) => x.key === pending.key);
   if (!d) return;
   const { includeNew, includeDelete } = pending;
-  onBusy('Checking StraboSpot again…');
+  step('Checking StraboSpot again…', 0.03);
+  keepAwake();
   let respaldo = null;
   try {
     const fresh = await preparePush(d);
@@ -1213,6 +1229,7 @@ async function confirmPush() {
     });
     const esperados = spotIdsOf(collection);
 
+    step('Saving a backup…', 0.12);
     respaldo = backupName(d);
     downloadBlob(
       new Blob([JSON.stringify(fresh.native)], { type: 'application/json' }),
@@ -1220,10 +1237,12 @@ async function confirmPush() {
     );
 
     await afterDownloadSheet();
-    onBusy(`Uploading to “${d.datasetName}”…`);
-    await api.uploadSpots(d.datasetId, collection);
+    // La subida ocupa del 15 % al 80 %: es lo único que tarda de verdad.
+    await api.uploadSpots(d.datasetId, collection, {
+      onProgress: (f) => step(`Uploading to “${d.datasetName}”…`, 0.15 + 0.65 * f),
+    });
 
-    onBusy('Verifying…');
+    step('Verifying…', 0.85);
     const despues = spotIdsOf(await api.getNativeDatasetSpots(d.datasetId));
     if (despues.size !== esperados.size || ![...esperados].every((id) => despues.has(id))) {
       throw new Error(
@@ -1241,6 +1260,7 @@ async function confirmPush() {
       }
     }
 
+    step('Updating FieldDraw…', 0.93);
     const remote2 = await fetchDataset(d.datasetId, d.projectId, { field: d.field, geologist: d.geologist });
     store.markStraboPushed(d.key, {
       baseline: remote2.baseline,
@@ -1266,6 +1286,7 @@ async function confirmPush() {
       'warn',
     );
   } finally {
+    releaseAwake();
     onBusy(null);
     renderReview();
   }
@@ -1308,16 +1329,18 @@ async function doUpload() {
   const datasetName = $('strabo-dataset-name').value.trim() || suggestedDatasetName();
   const conTags = $('strabo-upload-tags').checked && tags.length > 0;
 
-  onBusy('Creating dataset…');
+  step('Creating dataset…', 0.03);
+  keepAwake();
   try {
     const dataset = await api.createDataset(datasetName);
     await api.addDatasetToProject(projectId, dataset.id);
-    onBusy(`Uploading ${count} spot(s)…`);
-    await api.uploadSpots(dataset.id, collection);
+    await api.uploadSpots(dataset.id, collection, {
+      onProgress: (f) => step(`Uploading ${count} spot(s)…`, 0.1 + 0.8 * f),
+    });
 
     let notaTags = '';
     if (conTags) {
-      onBusy('Writing geologic-unit tags…');
+      step('Writing geologic-unit tags…', 0.93);
       try {
         const { added, updated } = await writeUnitTags(projectId, tags);
         notaTags =
@@ -1341,6 +1364,7 @@ async function doUpload() {
   } catch (err) {
     onMessage(`Upload failed: ${err.message}`, 'warn');
   } finally {
+    releaseAwake();
     onBusy(null);
     render();
   }
@@ -1414,7 +1438,8 @@ async function doAddToDataset() {
   )) return;
 
   let respaldo = null;
-  onBusy(`Reading “${datasetName}”…`);
+  step(`Reading “${datasetName}”…`, 0.03);
+  keepAwake();
   try {
     const arc = await api.getAllDatasetSpots(datasetId);
     const esperados = Object.keys(baselineOf(arc));
@@ -1429,14 +1454,16 @@ async function doAddToDataset() {
     const final = assembleCollection(native, { spots: new Map(), added: collection.features });
     const quedan = spotIdsOf(final);
 
+    step('Saving a backup…', 0.12);
     respaldo = backupName({ datasetName });
     downloadBlob(new Blob([JSON.stringify(native)], { type: 'application/json' }), respaldo);
     await afterDownloadSheet();
 
-    onBusy(`Uploading ${count} spot(s) to “${datasetName}”…`);
-    await api.uploadSpots(datasetId, final);
+    await api.uploadSpots(datasetId, final, {
+      onProgress: (f) => step(`Uploading ${count} spot(s) to “${datasetName}”…`, 0.15 + 0.7 * f),
+    });
 
-    onBusy('Verifying…');
+    step('Verifying…', 0.9);
     const despues = spotIdsOf(await api.getNativeDatasetSpots(datasetId));
     if (despues.size !== quedan.size || ![...quedan].every((id) => despues.has(id))) {
       throw new Error(
@@ -1464,6 +1491,7 @@ async function doAddToDataset() {
       'warn',
     );
   } finally {
+    releaseAwake();
     onBusy(null);
     render();
   }

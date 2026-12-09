@@ -3748,13 +3748,29 @@ export function showBanner(text, variant = 'warn', { onDismiss = null } = {}) {
   }, BANNER_TIMEOUT_MS);
 }
 
-function setBusy(text) {
+/**
+ * Indicador de trabajo en curso. `opts.progress` (0–1) pinta una barra con su
+ * porcentaje; `opts.hint` es un aviso debajo (p. ej. «no cierres la pantalla»).
+ */
+function setBusy(text, opts = {}) {
   const el = $('busy');
   if (!text) {
     el.classList.add('hidden');
     return;
   }
-  $('busy-text').textContent = text;
+  const { progress = null, hint = '' } = opts;
+  const pct = progress === null ? null : Math.round(Math.min(1, Math.max(0, progress)) * 100);
+  $('busy-text').textContent = pct === null ? text : `${text} ${pct}%`;
+  const bar = $('busy-bar');
+  bar.classList.toggle('hidden', pct === null);
+  if (pct !== null) {
+    $('busy-bar-fill').style.width = `${pct}%`;
+    bar.setAttribute('aria-valuenow', String(pct));
+  }
+  const h = $('busy-hint');
+  h.textContent = hint;
+  h.classList.toggle('hidden', !hint);
+  el.classList.toggle('wide', pct !== null || !!hint);
   el.classList.remove('hidden');
 }
 

@@ -110,6 +110,7 @@
     <link rel="modulepreload" href="./src/profileWalk.js" />
     <link rel="modulepreload" href="./src/project.js" />
     <link rel="modulepreload" href="./src/rasterAdjust.js" />
+    <link rel="modulepreload" href="./src/keepAwake.js" />
     <link rel="modulepreload" href="./src/reshape.js" />
     <link rel="modulepreload" href="./src/scale.js" />
     <link rel="modulepreload" href="./src/section.js" />
@@ -190,7 +191,7 @@
       <div class="splash-card">
         <img class="splash-icon" src="./icons/favicon.svg" width="112" height="112" alt="" />
         <div class="splash-name"><span class="brand-name-a">Field</span><span class="brand-name-b">Draw</span></div>
-        <div class="splash-version" id="splash-version">v1.3.1</div>
+        <div class="splash-version" id="splash-version">v1.4.0</div>
         <div class="splash-bar" aria-hidden="true"><i></i></div>
       </div>
     </div>
@@ -1984,7 +1985,11 @@
         <button class="pill" id="pickband-cancel">Cancel</button>
       </div>
 
-      <div class="busy hidden" id="busy"><span class="spinner"></span><span id="busy-text"></span></div>
+      <div class="busy hidden" id="busy" role="status" aria-live="polite">
+        <div class="busy-row"><span class="spinner"></span><span id="busy-text"></span></div>
+        <div class="busy-bar hidden" id="busy-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i id="busy-bar-fill"></i></div>
+        <div class="busy-hint hidden" id="busy-hint"></div>
+      </div>
     </div>
 
     <!-- Antes de cerrar un proyecto (nuevo o abrir otro): guardar, descartar

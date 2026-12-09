@@ -1411,6 +1411,12 @@ input[type='radio'] {
   opacity: 0.55;
 }
 
+/* El ⟳ de «buscar cambios» es un glifo fino y al lado de ⬆ se veía pequeño. */
+.strabo-dataset .icon-btn.strabo-refresh {
+  font-size: 21px;
+  line-height: 1;
+}
+
 .strabo-dataset .icon-btn.active,
 .layer-head .strabo-btn.active {
   opacity: 1;
@@ -2452,6 +2458,42 @@ input[type='radio'] {
   background: var(--panel-solid);
   border: 1px solid var(--border);
   font-size: 13.5px;
+}
+
+.busy-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+/* Con barra o aviso, la tarjeta se ensancha y apila: fila, barra, aviso. */
+.busy.wide {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+  width: min(340px, 86vw);
+}
+
+.busy-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.busy-bar > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 4px;
+  background: var(--accent);
+  transition: width 0.2s ease-out;
+}
+
+.busy-hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .spinner {
