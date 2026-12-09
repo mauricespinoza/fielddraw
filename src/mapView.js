@@ -21,7 +21,8 @@ import {
   pickFeature,
   ringsOf,
 } from './geom.js';
-import { baseOpacityOf, buildImportedLayers } from './importedStyle.js';
+import { baseOpacityOf, buildImportedLayers, importedBaseOpacityOf } from './importedStyle.js';
+import { installQgisImages } from './qgisSymbols.js';
 import { SnapIndex, buildGraph, tracePath } from './snapping.js';
 import { buildTileLayers, disposeTileSet } from './tiles.js';
 import {
@@ -165,6 +166,32 @@ const basemapLayerId = (id) => `bm-${id}`;
 
 /** id lógico -> ids de las capas MapLibre que lo representan. */
 const importedLayerIds = new Map();
+/** id lógico -> fuentes auxiliares (marcadores en vértices). */
+const importedExtraSources = new Map();
+/** id lógico -> objeto de estilo con el que se construyó (para rehacerla si cambia). */
+const importedStyleSeen = new Map();
+/** Capas que se acaban de rehacer por un cambio de estilo: no se encuadran. */
+const restyled = new Set();
+
+/** Latitud media de una capa, para pasar escalas y metros a zoom y píxeles. */
+function latitudeOf(fc) {
+  let sum = 0;
+  let n = 0;
+  const visit = (c) => {
+    if (n > 2000) return;
+    if (typeof c[0] === 'number') {
+      if (Number.isFinite(c[1])) {
+        sum += c[1];
+        n++;
+      }
+    } else for (const x of c) visit(x);
+  };
+  for (const f of (fc && fc.features) || []) {
+    if (f.geometry && f.geometry.coordinates) visit(f.geometry.coordinates);
+    if (n > 2000) break;
+  }
+  return n ? Math.max(-85, Math.min(85, sum / n)) : 0;
+}
 const tileLayerIds = new Map();
 
 function mlIdsFor(layer) {
@@ -220,7 +247,10 @@ function applyRasterAdjust(map, id, adjust) {
 function applyOpacity(map, id, opacity) {
   const layer = map.getLayer(id);
   if (!layer) return;
-  const v = (BASE[id] ?? 1) * opacity;
+  const base = BASE[id] ?? 1;
+  // La base de una capa importada puede ser una expresión (opacidad por
+  // categoría): el deslizador la multiplica en vez de pisarla.
+  const v = typeof base === 'number' ? base * opacity : opacity === 1 ? base : ['*', opacity, base];
   // Cada elemento puede llevar su propia opacidad; si no la trae, vale 1, así
   // que la expresión es inocua también para las capas importadas.
   const dataDriven = withFeatureAlpha(v);
@@ -258,7 +288,8 @@ function applyLayerStack(map, layers) {
     const l = layers[i];
     for (const id of mlIdsFor(l)) {
       if (!map.getLayer(id)) continue;
-      const visible = l.visible || ALWAYS_VISIBLE.has(id);
+      // Como en QGIS: una capa se ve si está marcada ella y todos sus grupos.
+      const visible = store.layerEffectiveVisible(l) || ALWAYS_VISIBLE.has(id);
       map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
       applyOpacity(map, id, l.opacity);
       if (l.kind === 'basemap' || l.kind === 'tiles') applyRasterAdjust(map, id, store.rasterAdjustOf(l.id));
@@ -1900,16 +1931,24 @@ export function createMapView({
     const present = new Set(list.map((l) => l.id));
 
     for (const [id, ids] of [...importedLayerIds]) {
-      if (present.has(id)) continue;
+      // Se rehace también la capa cuyo estilo cambió (un proyecto de QGIS
+      // aplicado después de importar el GeoPackage).
+      const actual = list.find((l) => l.id === id);
+      if (present.has(id) && importedStyleSeen.get(id) === (actual && actual.style)) continue;
       for (const lid of ids) if (map.getLayer(lid)) map.removeLayer(lid);
+      for (const sid of importedExtraSources.get(id) || []) if (map.getSource(sid)) map.removeSource(sid);
       if (map.getSource(`src-${id}`)) map.removeSource(`src-${id}`);
       importedLayerIds.delete(id);
+      importedExtraSources.delete(id);
+      importedStyleSeen.delete(id);
+      if (present.has(id)) restyled.add(id);
     }
 
     let added = null;
     let restoredNow = false;
     for (const l of list) {
       if (importedLayerIds.has(l.id)) continue;
+      installQgisImages(map);
       /*
        * `generateId` numera las features por su posición en el array. Es lo
        * que permite volver de un resultado de `queryRenderedFeatures` —que
@@ -1918,21 +1957,38 @@ export function createMapView({
        * que no se puede depender de sus atributos para esto.
        */
       map.addSource(`src-${l.id}`, { type: 'geojson', data: l.geojson, generateId: true });
-      const { layers } = buildImportedLayers({
-        id: l.id,
-        sourceId: `src-${l.id}`,
-        kind: l.kind,
-        style: l.style,
-      });
-      for (const spec of layers) {
-        map.addLayer(spec);
-        BASE[spec.id] = baseOpacityOf(spec);
+      let built;
+      try {
+        built = buildImportedLayers({
+          id: l.id,
+          sourceId: `src-${l.id}`,
+          kind: l.kind,
+          style: l.style,
+          lat: latitudeOf(l.geojson),
+          geojson: l.geojson,
+        });
+      } catch (err) {
+        // Un estilo que no se puede traducir no puede dejar la capa fuera:
+        // se pinta con el estilo por omisión.
+        console.warn('[fielddraw] imported style failed, using default', l.label, err);
+        built = buildImportedLayers({ id: l.id, sourceId: `src-${l.id}`, kind: l.kind, style: null });
       }
-      importedLayerIds.set(
-        l.id,
-        layers.map((s) => s.id),
-      );
-      if (store.isRestoredImported(l.id)) restoredNow = true;
+      for (const src of built.sources) map.addSource(src.id, { type: 'geojson', data: src.data });
+      const okIds = [];
+      for (const spec of built.layers) {
+        try {
+          map.addLayer(spec);
+          BASE[spec.id] = importedBaseOpacityOf(spec);
+          okIds.push(spec.id);
+        } catch (err) {
+          console.warn('[fielddraw] could not add imported layer', spec.id, err);
+        }
+      }
+      importedLayerIds.set(l.id, okIds);
+      importedExtraSources.set(l.id, built.sources.map((s) => s.id));
+      importedStyleSeen.set(l.id, l.style);
+      if (restyled.has(l.id)) restyled.delete(l.id);
+      else if (store.isRestoredImported(l.id)) restoredNow = true;
       else if (!added) added = l;
     }
 
@@ -3031,7 +3087,12 @@ export function createMapView({
     if (!ready) return null;
     const porCapa = new Map();
     for (const [logico, ids] of importedLayerIds) {
-      for (const id of ids) if (map.getLayer(id)) porCapa.set(id, logico);
+      // Solo las que leen la fuente propia: las de marcadores en vértices
+      // leen puntos fabricados, y su índice no es el del elemento original.
+      for (const id of ids) {
+        const ml = map.getLayer(id);
+        if (ml && ml.source === `src-${logico}`) porCapa.set(id, logico);
+      }
     }
     if (porCapa.size === 0) return null;
 
@@ -3857,7 +3918,11 @@ export function createMapView({
     // `set`, y con un `else` los mapas offline se quedaban pintados.
     if (store.changed('imported')) syncImported();
     if (store.changed('tileSets')) syncTileSets();
-    if (!store.changed('imported') && !store.changed('tileSets') && store.changed('layers')) {
+    if (
+      !store.changed('imported') &&
+      !store.changed('tileSets') &&
+      (store.changed('layers') || store.changed('layerGroups'))
+    ) {
       applyLayerStack(map, store.getState().layers);
     }
     if (store.changed('rasterAdjust')) {

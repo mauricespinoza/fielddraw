@@ -1051,6 +1051,71 @@ body,
   opacity: 0.5;
 }
 
+/* Sangría por profundidad de grupo (capas importadas agrupadas). */
+.layer-panel li {
+  margin-left: calc(var(--depth, 0) * 14px);
+}
+
+/* Cabecera de un grupo de capas, como las carpetas del panel de QGIS. */
+.layer-panel li.layer-qgroup {
+  padding: 4px 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border-left: 2px solid var(--accent);
+}
+
+.layer-qgroup .qgroup-name {
+  font-weight: 600;
+}
+
+/* Los nombres de capas importadas y grupos de QGIS suelen ser largos
+   («Ignimbrita Tucucaro Plitu»): hasta dos líneas antes de recortar. */
+.layer-panel li.layer-imported .layer-name,
+.layer-qgroup .qgroup-name {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: break-word;
+  line-height: 1.2;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.layer-qgroup .qgroup-count {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.layer-qgroup .qgroup-caret {
+  flex: none;
+  width: 28px;
+}
+
+/* Un <select> nativo invisible sobre un botón: se ve como los demás botones
+   de la fila y el toque abre el selector del sistema (cómodo en el iPad). */
+.select-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.select-btn.active {
+  color: var(--accent);
+}
+
+.select-btn select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px; /* iOS no hace zoom al enfocar con 16 px o más */
+}
+
 /* Cabecera de grupo del panel de capas: no es una capa, así que no lleva el
    fondo ni el relleno de una fila. */
 .layer-panel li.layer-group {

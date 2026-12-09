@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.3.1';
+export const APP_VERSION = '1.4.0';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,14 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.4.0',
+    highlights: [
+      'GeoPackages styled in QGIS now look much closer to QGIS: every layer of a symbol is drawn (fault teeth and ticks along the line, hatching, point patterns, outlines), all QGIS marker shapes, rotation by field, symbol and layer opacity, map-unit widths, labels, scale-dependent visibility, nested rules and rules switched off in QGIS. SVG symbols that were not embedded in the style get a look-alike (strike/dip, dextral/sinistral arrows) and a note on how to embed them.',
+      'Layer on/off, order and groups from QGIS: choose the .qgz (or .qgs) together with the .gpkg, or save the project inside the GeoPackage in QGIS, and the layers arrive as they were in the QGIS Layers panel. A .qgz chosen later is applied to what is already imported.',
+      'Layer groups for imported layers: the 📁 button puts a layer in a group or makes a new one; a group can be switched off, collapsed, moved as a block, renamed, nested, ungrouped or removed with its layers. Groups are saved with the project.',
+    ],
+  },
   {
     version: '1.3.1',
     highlights: [
