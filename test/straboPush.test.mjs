@@ -7,7 +7,8 @@ import {
   rowsToGeoJSON,
 } from '../src/strabo/spots.js';
 import { baselineOf, isEditedLocally } from '../src/strabo/sync.js';
-import { assembleCollection, buildPush, spotIdsOf, stripProvenance } from '../src/strabo/push.js';
+import { assembleCollection, buildPush, sameGeometry, spotIdsOf, stripProvenance } from '../src/strabo/push.js';
+import { compactFeatures } from '../src/compact.js';
 
 let fails = 0;
 const ok = (name, cond, extra = '') => {
@@ -194,6 +195,33 @@ console.log('== tras subir, lo subido deja de contar como editado ==');
   const m = store.getState().features.find((f) => f.properties.id === 'mio');
   ok('lo propio pasa al dataset con su spot', m.properties.straboDataset === key && m.properties.straboSpotId === '99' && !isEditedLocally(m));
   ok('la referencia nueva queda guardada', dataset().baseline['99'] === 'z');
+}
+
+console.log('== guardar y volver a abrir (coordenadas a 7 decimales) no es mover ==');
+{
+  ok('misma geometría a 7 decimales', sameGeometry(
+    { type: 'Point', coordinates: [-70.65211874471927, -30.414411460259164] },
+    { type: 'Point', coordinates: [-70.6521187, -30.4144115] },
+  ));
+  ok('un movimiento real sí cuenta', !sameGeometry(
+    { type: 'Point', coordinates: [-70.65211874471927, -30.414411460259164] },
+    { type: 'Point', coordinates: [-70.65212, -30.41441] },
+  ));
+  // Spots con todos los decimales, como los guarda StraboSpot.
+  const largo = nativos();
+  largo.features[0].geometry.coordinates = [[-71.31000123456789, -37.41000987654321], [-71.29000111111111, -37.39000999999999]];
+  largo.features[1].geometry.coordinates = [-71.30000123456789, -37.40000987654321, 1234];
+  const rem = aplanar(largo);
+  store.loadProject({ features: [] });
+  const { key: k2 } = store.addStraboDataset({ datasetId: '78', datasetName: 'Larga', projectId: '1', ...rem });
+  store.setStraboLocked(k2, false);
+  // Lo que hace el autoguardado al volver a abrir el proyecto.
+  store.setFeatures(compactFeatures(store.getState().features));
+  const mios = store.getState().features.filter((f) => f.properties.straboDataset === k2);
+  ok('tras reabrir no cuentan como editados', mios.length > 0 && mios.every((f) => !isEditedLocally(f)));
+  const d2 = store.getState().straboDatasets.find((d) => d.key === k2);
+  const r = buildPush({ native: largo, data: rem, dataset: d2, features: mios });
+  ok('nada que subir', r.changed.length === 0 && r.skipped.length === 0, JSON.stringify(r.changed));
 }
 
 if (fails) {

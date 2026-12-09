@@ -52,6 +52,9 @@ function basicToken(email, password) {
 }
 
 async function request(method, url, { body, auth: needsAuth = true, timeout = 60000 } = {}) {
+  // Fuera del try de red: un fallo al serializar es un TypeError, y dentro se
+  // confundía con «no hay internet».
+  const payload = body ? JSON.stringify(body) : undefined;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
@@ -69,7 +72,7 @@ async function request(method, url, { body, auth: needsAuth = true, timeout = 60
         ...(body ? { 'Content-Type': 'application/json' } : {}),
         ...(needsAuth ? { Authorization: authHeader() } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: payload,
       signal: controller.signal,
     });
 
@@ -84,10 +87,25 @@ async function request(method, url, { body, auth: needsAuth = true, timeout = 60
       throw new Error(`StraboSpot returned a non-JSON response for ${method} ${url}`);
     }
   } catch (err) {
-    if (err.name === 'AbortError') throw new Error('StraboSpot did not respond in time.');
+    if (err.name === 'AbortError') {
+      const e = new Error('StraboSpot did not respond in time.');
+      e.network = true;
+      throw e;
+    }
     // Un fallo de red aquí casi siempre es falta de señal, no un error de la API.
     if (err instanceof TypeError) {
-      throw new Error('Could not reach StraboSpot. Is there an internet connection?');
+      // Con un GET sí suele ser falta de señal. Con una escritura, la app
+      // acaba de leer de StraboSpot segundos antes: lo más probable es que la
+      // conexión se cortara a medio envío o que el servidor contestara un
+      // error sin cabeceras CORS, que el navegador presenta igual.
+      const detalle = err.message ? ` (${err.message})` : '';
+      const e = new Error(
+        method === 'GET'
+          ? `Could not reach StraboSpot. Is there an internet connection?${detalle}`
+          : `The connection to StraboSpot was lost while sending ${method} ${url.replace(BASE, '')}${detalle}.`,
+      );
+      e.network = true;
+      throw e;
     }
     throw err;
   } finally {
@@ -203,7 +221,17 @@ export async function createProject(name) {
  * eso la app solo sube a datasets que acaba de crear, nunca a uno existente.
  */
 export async function uploadSpots(datasetId, featureCollection) {
-  await request('POST', `${DB}/datasetspots/${datasetId}`, { body: featureCollection });
+  const url = `${DB}/datasetspots/${datasetId}`;
+  // Reenviar la MISMA colección es seguro: reemplaza el dataset por lo mismo.
+  // Un corte de red a medio envío (frecuente en el teléfono, y al volver de
+  // la hoja de descarga del respaldo en iOS) se reintenta una vez.
+  try {
+    await request('POST', url, { body: featureCollection, timeout: 120000 });
+  } catch (err) {
+    if (!err.network) throw err;
+    await new Promise((r) => setTimeout(r, 2000));
+    await request('POST', url, { body: featureCollection, timeout: 120000 });
+  }
 }
 
 /**

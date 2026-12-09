@@ -29,6 +29,8 @@
  * probarlo sin red y sin mapa.
  */
 
+import { roundCoords } from '../compact.js';
+
 /** JSON con las claves ordenadas: la misma cosa da siempre el mismo texto. */
 export function stableStringify(v) {
   if (v === null || typeof v !== 'object') return JSON.stringify(v === undefined ? null : v);
@@ -96,7 +98,10 @@ export function featureFingerprint(f) {
   for (const [k, v] of Object.entries((f && f.properties) || {})) {
     if (!FEATURE_VOLATILE_KEYS.has(k)) props[k] = v;
   }
-  return hashText(stableStringify({ g: (f && f.geometry) || null, p: props }));
+  // La geometría a 7 decimales, como queda al guardar y volver a abrir: si
+  // no, el redondeo del autoguardado se confundía con una edición.
+  const g = f && f.geometry ? { ...f.geometry, coordinates: roundCoords(f.geometry.coordinates) } : null;
+  return hashText(stableStringify({ g, p: props }));
 }
 
 /** ¿Se editó aquí? Sin huella guardada no se sabe, y se asume que sí. */

@@ -34,6 +34,7 @@ import {
 import { isEditedLocally, subsetBySpot } from './sync.js';
 import { CONTROL_POINT_KIND, samplesOf } from '../controlPoints.js';
 import { newStraboId } from './api.js';
+import { roundCoords } from '../compact.js';
 
 /**
  * Claves de `trace` que dicen QUÉ es la traza. Al cambiar el tipo se quitan
@@ -57,6 +58,17 @@ const PLANAR_CLASS_KEYS = new Set([
 ]);
 
 const sameJSON = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * ¿Misma geometría? A 7 decimales (~1 cm), que es como el autoguardado y los
+ * proyectos guardan las coordenadas (ver `compact.js`). Sin esto, un dataset
+ * adoptado y vuelto a abrir trae cada punto redondeado, y cada uno aparecía
+ * como «movido» frente a lo de StraboSpot, que tiene los quince decimales.
+ */
+export function sameGeometry(a, b) {
+  if (!a || !b) return a === b;
+  return a.type === b.type && sameJSON(roundCoords(a.coordinates), roundCoords(b.coordinates));
+}
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 const txt = (v) => (v === null || v === undefined ? '' : String(v)).trim();
 
@@ -101,7 +113,7 @@ function aplicarPar(spot, loc, fr) {
   const fp = fr.properties || {};
   const props = spot.properties;
 
-  if (!sameJSON(loc.geometry, fr.geometry)) {
+  if (!sameGeometry(loc.geometry, fr.geometry)) {
     if (!spot.geometry || spot.geometry.type !== loc.geometry.type) {
       problemas.push('its geometry type changed');
     } else {
