@@ -27,7 +27,7 @@ al código. Ver **Publicar y usar sin señal**.
 ## Pruebas
 
 ```bash
-for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff utm shell view sourceDiff compact backup installHint rasterAdjust; do node test/$f.test.mjs; done
+for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust; do node test/$f.test.mjs; done
 ```
 
 1453 comprobaciones sin dependencias: simplificación, simbología, estilo, store,
@@ -196,7 +196,7 @@ Las pesadas (JSTS, sql.js, PMTiles) se siguen pidiendo bajo demanda, ahora desde
 | Abrir la app, dibujar, editar, topología | ✅ |
 | Proyectos, GeoPackage, GeoJSON | ✅ (todo es local) |
 | Cortar y unir (JSTS), importar GPKG (sql.js) | ✅ |
-| Mapas offline PMTiles/MBTiles importados | ✅ |
+| Mapas offline PMTiles/MBTiles y GeoTIFF importados | ✅ |
 | Áreas descargadas con **Download this area** | ✅ garantizado, hasta que se borren |
 | Basemaps (Esri, OSM, OpenTopoMap) | ⚠️ solo lo ya visitado o descargado |
 | Curvas de nivel (DEM de AWS) | ⚠️ solo lo ya visitado o descargado |
@@ -2176,7 +2176,7 @@ cuál de los dos botones se pulsa **es** la respuesta.
 
 | | Formatos |
 |---|---|
-| Dibujo y mapas | `.gpkg` · `.pmtiles` · `.mbtiles` |
+| Dibujo y mapas | `.gpkg` · `.pmtiles` · `.mbtiles` · `.tif` georreferenciado |
 | Modelo de elevación | `.pmtiles` · `.mbtiles`, con teselas **Terrain-RGB** |
 
 ### Qué formato de DEM conviene traer a terreno
@@ -2307,6 +2307,29 @@ sur), al revés que el esquema XYZ que pide MapLibre.
 Un `.mbtiles` vectorial no trae con qué simbolizarse, así que se pinta con un
 estilo genérico tipo inspector: una capa por geometría y color estable derivado
 del nombre de cada capa fuente.
+
+## Importar un `.tif` georreferenciado (GeoTIFF)
+
+Entra por **Import → Choose a file…** y se comporta como un mapa offline más:
+orden, opacidad, ajustes de imagen, sigue ahí al reabrir sin señal y viaja en
+el paquete `.fdproj.zip`.
+
+- **Se lee por partes.** `geotiffWorker.js` descomprime, en un Worker, solo los
+  bloques que toca cada tesela y los reproyecta píxel a píxel. Si el archivo no
+  trae pirámides y pasa de 6 Mpx, la primera vez se arma una vista reducida
+  (`derived`) que se guarda junto al archivo en IndexedDB.
+- **Sistemas**: UTM y geográficas en WGS84, SIRGAS / SIRGAS-Chile, PSAD56 y
+  SAD69 (también ETRS89, NAD83, NAD27 y WGS72), y Web Mercator. Si el archivo
+  tiene coordenadas pero no dice el sistema, se pregunta el código EPSG.
+- **Datum**: PSAD56 y SAD69 usan los parámetros EPSG de la franja de Chile
+  donde está el centro del mapa. La exactitud es la que declara EPSG: ±17 m en
+  PSAD56 y de ±4 a 7 m en SAD69.
+- **Compresiones**: ninguna, LZW, Deflate, PackBits, JPEG, LERC y CCITT (G3, G4).
+- **Lo que no**: un `.tif` con `.tfw` aparte (hay que exportarlo como GeoTIFF
+  desde QGIS) ni usarlo como origen de cotas: una banda de alturas se ve como
+  imagen en grises, nada más.
+
+`vendor/geotiff.js` es geotiff.js 2.1.3 (MIT); el LZW y el CCITT son propios.
 
 ## Edición de vértices y edición topológica
 
@@ -3555,6 +3578,7 @@ confiarle el único respaldo de una campaña.
 - ✅ Importación de GeoPackage respetando la simbología QGIS.
 - ✅ Snapping a vértice y segmento, y herramienta Follow trace.
 - ✅ MBTiles y PMTiles, raster y vectorial.
+- ✅ Importar GeoTIFF (`.tif`) como mapa de fondo, reproyectado al vuelo.
 - ✅ Selección por toque y por lazo —a mano alzada de fábrica, rectangular desde
   Ajustes—, que se lleva todo lo que roce; corte y unión con JSTS.
 - ✅ Edición de vértices con edición topológica.

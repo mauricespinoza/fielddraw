@@ -31,9 +31,10 @@ import { STORE_FILES, del, getAll, put } from './idb.js';
  *
  * `role` distingue el modelo de elevación —del que hay uno solo— de los mapas
  * offline, de los que puede haber varios: es lo que permite al arranque volver
- * a enchufar cada uno donde iba sin adivinar por el nombre.
+ * a enchufar cada uno donde iba sin adivinar por el nombre. `derived` es lo que
+ * costó calcular al importar un GeoTIFF, para no repetirlo en cada arranque.
  */
-export function rememberImportedFile({ id, role, file }) {
+export function rememberImportedFile({ id, role, file, derived }) {
   return put(STORE_FILES, {
     id,
     role,
@@ -43,6 +44,7 @@ export function rememberImportedFile({ id, role, file }) {
     name: file.name,
     bytes: file.size,
     savedAt: Date.now(),
+    ...(derived ? { derived } : {}),
   });
 }
 

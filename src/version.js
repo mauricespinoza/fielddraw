@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.3.1';
+export const APP_VERSION = '1.5.0';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -48,7 +48,7 @@ export const APP_TOOLS = [
   ['Scale', 'Pick a working scale, snap the map to it, calibrate the screen.'],
   ['Samples', 'Every sample on the map in one filterable list; tap one to fly to its point and read its description.'],
   ['Layers · Units · Symbols', 'Layer visibility, the unit catalogue, and line styling.'],
-  ['Import · Export', 'GeoPackage, Shapefile, GeoJSON, offline maps (MBTiles/PMTiles).'],
+  ['Import · Export', 'GeoPackage, Shapefile, GeoJSON, offline maps (MBTiles/PMTiles), georeferenced images (GeoTIFF).'],
   ['StraboSpot', 'Load several datasets of a project, each locked 🔒 and with its eye 👁; unlock one or several to edit them, ⟳ to bring in what others changed, ⬆ to send your edits back. Or upload the drawing as a new dataset.'],
   ['Project', 'Save/open the project, export the map as an SVG/PNG/PDF sheet.'],
 ];
@@ -59,6 +59,12 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.5.0',
+    highlights: [
+      'Import georeferenced images (.tif, GeoTIFF): Import ▸ Choose a file… places a scanned map or an orthophoto by its own coordinates, under your drawing. UTM and lat/long in WGS 84, SIRGAS, PSAD56 and SAD69 are reprojected on the fly, with the datum shift for Chile. It behaves like any offline map — order, opacity, image adjustments, back after a reload without signal, and included in the .zip package. A large file without pyramids takes a while the first time only.',
+    ],
+  },
   {
     version: '1.3.1',
     highlights: [

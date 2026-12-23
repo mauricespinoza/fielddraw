@@ -16,7 +16,7 @@
  * guarda el mapa en un archivo propio. Aquí solo sobrevive lo ya visitado.
  */
 
-const VERSION = 'v98';
+const VERSION = 'v101';
 const PRECACHE = `fielddraw-shell-${VERSION}`;
 
 /*
@@ -94,7 +94,13 @@ const SHELL = [
   './src/geomag.js',
   './src/geom.js',
   './src/geometryOps.js',
+  './src/ccitt.js',
   './src/geotiff.js',
+  './src/geotiffCrs.js',
+  './src/geotiffRead.js',
+  './src/geotiffTiles.js',
+  './src/geotiffWorker.js',
+  './src/lzw.js',
   './src/idb.js',
   './src/importedFiles.js',
   './src/importedStyle.js',
@@ -178,6 +184,7 @@ const SHELL = [
   './vendor/esm/maplibre-contour.js',
   './vendor/pmtiles.js',
   './vendor/proj4.js',
+  './vendor/geotiff.js',
   './vendor/jsts.min.js',
   './vendor/sql-wasm.js',
   './vendor/sql-wasm.wasm',
