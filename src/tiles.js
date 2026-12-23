@@ -1,9 +1,13 @@
 import maplibregl from 'maplibre-gl';
 import { loadSql } from './gpkg/index.js';
+import { closeGeoTiff, isGeoTiffName, openGeoTiff } from './geotiffTiles.js';
 import { loadVendorScript } from './vendorPaths.js';
 
 /**
  * Mapas offline: MBTiles y PMTiles.
+ *
+ * (Un `.tif` georreferenciado también entra por aquí, pero no trae teselas:
+ * se arman al vuelo en `geotiffTiles.js`.)
  *
  * Los dos formatos guardan lo mismo, pero se leen de forma muy distinta:
  *
@@ -213,9 +217,13 @@ async function openPmtiles(file, id) {
   };
 }
 
-/** Abre un .mbtiles o .pmtiles y devuelve su descriptor. */
-export async function openTileFile(file, id) {
+/**
+ * Abre un .mbtiles, .pmtiles o .tif y devuelve su descriptor. `opts` es solo
+ * para el `.tif`: ver `openGeoTiff`.
+ */
+export async function openTileFile(file, id, opts) {
   const name = file.name.toLowerCase();
+  if (isGeoTiffName(name)) return openGeoTiff(file, id, opts);
   /*
    * Primero los LECTORES (PMTiles, y sql.js para MBTiles), aparte del
    * archivo: si lo que falla es cargarlos —el shell a medias, una recarga con
@@ -232,7 +240,7 @@ export async function openTileFile(file, id) {
   }
   if (name.endsWith('.pmtiles')) return openPmtiles(file, id);
   if (name.endsWith('.mbtiles')) return openMbtiles(file, id);
-  throw new Error('Formato no reconocido: se esperaba .mbtiles o .pmtiles');
+  throw new Error('Formato no reconocido: se esperaba .mbtiles, .pmtiles o .tif');
 }
 
 /**
@@ -251,6 +259,7 @@ export async function readTileBytes(descriptor, z, x, y) {
 }
 
 export function disposeTileSet(descriptor) {
+  closeGeoTiff(descriptor.id);
   if (descriptor.protocol !== 'mbtiles') return;
   const entry = mbtilesRegistry.get(descriptor.id);
   if (entry) {
