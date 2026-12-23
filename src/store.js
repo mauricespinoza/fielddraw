@@ -12,6 +12,16 @@ import {
 } from './structure.js';
 import { DEFAULT_SCALES, clampScale, sanitizeScales } from './scale.js';
 import { adoptLayer } from './adopt.js';
+import {
+  commitWorking,
+  deriveWorking,
+  explodeWorking,
+  fieldsOf,
+  inheritRows,
+  newWorking,
+  patchAttributes,
+  startWorking,
+} from './layerEdit.js';
 import { isNeutral, sanitizeAdjust, sanitizeAdjustMap } from './rasterAdjust.js';
 import { adoptStrabo } from './strabo/adopt.js';
 import {
@@ -194,6 +204,16 @@ let state = {
   layers: defaultLayers(),
   /** Capas traídas de un GeoPackage: {id, table, label, kind, geojson, style} */
   imported: [],
+  /**
+   * Capa de GeoPackage que se está editando en su propio formato:
+   * `{id, base, past, future}` —la capa al empezar y el historial del dibujo,
+   * que espera fuera—, o null. Ver «editar una capa importada» más abajo.
+   */
+  layerEdit: null,
+  /** Lista de trabajo de esa capa (ver `layerEdit.js`), o null. */
+  editFeatures: null,
+  /** Último elemento dibujado en la capa: la interfaz abre sus atributos. */
+  layerFeatureAdded: null,
   /** Mapas offline MBTiles/PMTiles: descriptores de ./tiles.js */
   tileSets: [],
   /**
@@ -486,7 +506,27 @@ let future = [];
  * mutación crea un array nuevo, un snapshot cuesta lo que una referencia.
  */
 export function pushHistory() {
-  pushHistorySnapshot(state.features);
+  pushHistorySnapshot(workingFeatures());
+}
+
+/**
+ * Lo que las herramientas están editando: el dibujo o, con una capa de
+ * GeoPackage abierta, sus elementos. Todo lo que mueve, corta o borra
+ * geometría pregunta aquí; lo que exporta, guarda o mide sigue leyendo
+ * `features`, que es siempre el dibujo.
+ */
+export function workingFeatures() {
+  return state.layerEdit ? state.editFeatures : state.features;
+}
+
+/** El cambio de estado que deja `list` como lo editado. */
+function workingPatch(list) {
+  if (!state.layerEdit) return { features: list };
+  const { id, base } = state.layerEdit;
+  return {
+    editFeatures: list,
+    imported: state.imported.map((l) => (l.id === id ? commitWorking(l, base, list) : l)),
+  };
 }
 
 /**
@@ -515,13 +555,27 @@ function snapshotOf(claves) {
 
 /** Un snapshot puede ser el array de features de siempre o el objeto ancho. */
 function restoreSnapshot(snapshot) {
-  const patch = Array.isArray(snapshot) ? { features: snapshot } : { ...snapshot };
+  let patch;
+  if (Array.isArray(snapshot)) patch = workingPatch(snapshot);
+  else if (snapshot.importedLayer) {
+    const capa = snapshot.importedLayer;
+    // Solo los datos: el nombre y el estilo pudieron cambiar después.
+    patch = {
+      imported: state.imported.map((l) =>
+        l.id === capa.id ? { ...l, geojson: capa.geojson, deletedIds: capa.deletedIds } : l,
+      ),
+    };
+  } else patch = { ...snapshot };
   return { ...patch, draft: null, selection: [] };
 }
 
 /** El estado actual de las mismas claves que trae un snapshot. */
 function mirrorOf(snapshot) {
-  if (Array.isArray(snapshot)) return state.features;
+  if (Array.isArray(snapshot)) return workingFeatures();
+  if (snapshot.importedLayer) {
+    const capa = state.imported.find((l) => l.id === snapshot.importedLayer.id);
+    return { importedLayer: capa || snapshot.importedLayer };
+  }
   return snapshotOf(Object.keys(snapshot));
 }
 
@@ -686,6 +740,8 @@ function set(patch) {
 /* ---------- herramientas ---------- */
 
 export function setTool(tool) {
+  if (state.layerEdit && !layerEditTools().has(tool)) return false;
+
   // Salir a otra herramienta abandona la medida de espesor a medias: dejar el
   // ancla puesta haría que un toque cualquiera, mucho después, calculara un
   // espesor desde una medida que ya nadie tenía en mente.
@@ -794,7 +850,7 @@ const FLIPPABLE = new Set(FLIPPABLE_ORNAMENT_TYPES);
  * respecto del eje, así que reflejarlas devuelve el mismo dibujo.
  */
 export function flipSelectedOrnament() {
-  if (state.selection.length === 0) return 0;
+  if (state.layerEdit || state.selection.length === 0) return 0;
   pushHistory();
   const ids = new Set(state.selection);
   let n = 0;
@@ -840,6 +896,12 @@ export function addVertex(p) {
    * el formulario que se abre a continuación (ver `pendingControlPoint`), y un
    * segundo toque antes de guardar lo mueve en vez de crear otro.
    */
+  if (state.tool === CONTROL_POINT_TOOL && state.layerEdit) {
+    // En una capa de puntos el toque crea el punto: sus campos son los de la
+    // tabla, no los del punto de control del dibujo.
+    addToEditedLayer({ type: 'Point', coordinates: [p[0], p[1]] });
+    return;
+  }
   if (state.tool === CONTROL_POINT_TOOL) {
     set({ pendingControlPoint: { lngLat: [p[0], p[1]], via: 'tap' }, ...autoName() });
     return;
@@ -894,7 +956,7 @@ export function addVertex(p) {
   // que el extremo más cercano al toque quede al final, y pasa a ser el
   // borrador. Así se sigue dibujando donde se dejó.
   if (state.extendFrom && !state.draft) {
-    const src = state.features.find((f) => f.properties.id === state.extendFrom);
+    const src = workingFeatures().find((f) => f.properties.id === state.extendFrom);
     if (src && src.geometry.type === 'LineString') {
       pushHistory();
       const coords = src.geometry.coordinates;
@@ -902,8 +964,13 @@ export function addVertex(p) {
       const dEnd = Math.hypot(coords.at(-1)[0] - p[0], coords.at(-1)[1] - p[1]);
       const oriented = dStart < dEnd ? coords.slice().reverse() : coords.slice();
       set({
-        features: state.features.filter((f) => f.properties.id !== state.extendFrom),
-        draft: { kind: 'line', coords: [...oriented, p], extendedFrom: src.properties },
+        ...workingPatch(workingFeatures().filter((f) => f.properties.id !== state.extendFrom)),
+        draft: {
+          kind: 'line',
+          coords: [...oriented, p],
+          extendedFrom: src.properties,
+          ...(state.layerEdit ? { extendedLayerFeature: src } : {}),
+        },
         extendFrom: null,
         selection: [],
       });
@@ -935,10 +1002,21 @@ export function undoVertex() {
     return;
   }
   const coords = state.draft.coords.slice(0, -1);
+  if (!coords.length) {
+    cancelDraft();
+    return;
+  }
   set({ draft: coords.length ? { ...state.draft, coords } : null });
 }
 
 export function cancelDraft() {
+  const d = state.draft;
+  // Continuar una línea de una capa la saca de la lista mientras se dibuja;
+  // descartar el trazo la devuelve como estaba, no borra la fila.
+  if (d && d.extendedLayerFeature && state.layerEdit) {
+    set({ ...workingPatch([...state.editFeatures, d.extendedLayerFeature]), draft: null });
+    return;
+  }
   set({ draft: null });
 }
 
@@ -1068,6 +1146,18 @@ export function finishDraft() {
     set({ draft: null });
     return;
   }
+  if (state.layerEdit) {
+    const geometry =
+      d.kind === 'polygon'
+        ? { type: 'Polygon', coordinates: [[...d.coords, d.coords[0]]] }
+        : { type: 'LineString', coordinates: d.coords };
+    if (d.extendedLayerFeature) {
+      // La línea continuada sigue siendo su fila, con su geometría nueva. El
+      // historial ya guardó el estado anterior al empezar a continuarla.
+      set({ ...workingPatch([...workingFeatures(), { ...d.extendedLayerFeature, geometry }]), draft: null });
+    } else addToEditedLayer(geometry);
+    return;
+  }
   const id = newId();
   // Al continuar una línea existente se heredan sus atributos.
   const inherited = d.extendedFrom || {};
@@ -1111,6 +1201,7 @@ export function finishDraft() {
 }
 
 export function deleteLastFeature() {
+  if (state.layerEdit) return;
   // El último que se puede tocar: lo de un dataset cerrado no se borra así.
   const locked = lockedStraboKeys();
   let i = state.features.length - 1;
@@ -1129,7 +1220,7 @@ export function deleteLastFeature() {
  */
 function extendCandidate(selection) {
   if (selection.length !== 1) return null;
-  const sel = state.features.find((f) => f.properties.id === selection[0]);
+  const sel = workingFeatures().find((f) => f.properties.id === selection[0]);
   return sel && sel.geometry.type === 'LineString' ? sel.properties.id : null;
 }
 
@@ -1173,7 +1264,7 @@ export function setSelection(ids) {
 
 export function selectedFeatures() {
   const ids = new Set(state.selection);
-  return state.features.filter((f) => ids.has(f.properties.id));
+  return workingFeatures().filter((f) => ids.has(f.properties.id));
 }
 
 export function clearPendingReshape() {
@@ -2165,9 +2256,15 @@ export function requestCutByFeature(id) {
   set({ pendingCut: { type: 'feature', id } });
 }
 
-/** Reemplaza la geometría completa; lo usa la edición de vértices. */
-export function setFeatures(features) {
-  set({ features });
+/**
+ * Reemplaza la geometría completa; lo usa la edición de vértices.
+ *
+ * `live` es un cuadro de un arrastre en curso: en una capa de GeoPackage solo
+ * mueve la lista de trabajo. Rehacer la capa y volver a mandársela entera al
+ * mapa en cada píxel la dejaría pegada; se hace una vez, al soltar.
+ */
+export function setFeatures(features, { live = false } = {}) {
+  set(live && state.layerEdit ? { editFeatures: features } : workingPatch(features));
 }
 
 export function deleteSelected() {
@@ -2175,7 +2272,7 @@ export function deleteSelected() {
   pushHistory();
   const ids = new Set(state.selection);
   set({
-    features: state.features.filter((f) => !ids.has(f.properties.id)),
+    ...workingPatch(workingFeatures().filter((f) => !ids.has(f.properties.id))),
     selection: [],
     extendFrom: null,
   });
@@ -2183,10 +2280,17 @@ export function deleteSelected() {
 
 /** Sustituye un conjunto de elementos por otro, en una sola operación. */
 export function replaceFeatures(removedIds, added) {
-  pushHistory();
   const ids = new Set(removedIds);
+  const lista = workingFeatures();
+  // Cortar y unir son asíncronos: si entre medio se abrió o se cerró la
+  // edición de una capa, lo que llega es de la otra lista y no va aquí.
+  if (ids.size && !lista.some((f) => ids.has(f.properties.id))) return;
+  pushHistory();
+  const nuevos = state.layerEdit
+    ? inheritRows(lista.filter((f) => ids.has(f.properties.id)), added)
+    : added;
   set({
-    features: [...state.features.filter((f) => !ids.has(f.properties.id)), ...added],
+    ...workingPatch([...lista.filter((f) => !ids.has(f.properties.id)), ...nuevos]),
     selection: [],
   });
 }
@@ -2201,7 +2305,7 @@ export function replaceFeatures(removedIds, added) {
  * escribirles un valor que su simbología no admite.
  */
 export function updateSelectedProps(patch) {
-  if (state.selection.length === 0) return;
+  if (state.layerEdit || state.selection.length === 0) return;
   pushHistory();
   const ids = new Set(state.selection);
   set({
@@ -2229,7 +2333,7 @@ export function updateSelectedProps(patch) {
  * @returns {number} cuántas líneas cambiaron
  */
 export function setSelectedFaultType(type) {
-  if (!isFaultLine(type) || state.selection.length === 0) return 0;
+  if (state.layerEdit || !isFaultLine(type) || state.selection.length === 0) return 0;
   const ids = new Set(state.selection);
   const cambian = state.features.filter(
     (f) =>
@@ -2263,7 +2367,7 @@ export function setSelectedFaultType(type) {
  * "None" del panel de propiedades.
  */
 export function assignUnitToSelection(unitId) {
-  if (state.selection.length === 0) return;
+  if (state.layerEdit || state.selection.length === 0) return;
   const unit = unitId ? state.units.find((u) => u.id === unitId) : null;
   if (unitId && !unit) return;
   pushHistory();
@@ -2294,13 +2398,15 @@ export function transformSelectedGeometry(fn) {
   if (state.selection.length === 0) return;
   pushHistory();
   const ids = new Set(state.selection);
-  set({
-    features: state.features.map((f) => {
-      if (!ids.has(f.properties.id)) return f;
-      const geometry = fn(f.geometry);
-      return geometry ? { ...f, geometry } : f;
-    }),
-  });
+  set(
+    workingPatch(
+      workingFeatures().map((f) => {
+        if (!ids.has(f.properties.id)) return f;
+        const geometry = fn(f.geometry);
+        return geometry ? { ...f, geometry } : f;
+      }),
+    ),
+  );
 }
 
 /* ---------- unidades en contacto ---------- */
@@ -2425,6 +2531,7 @@ export function loadUnits(units) {
 
 /** Clona los atributos de un elemento para las piezas derivadas de él. */
 export function derivedFeature(source, geometry) {
+  if (state.layerEdit) return deriveWorking(source, geometry, fieldsOf(state.layerEdit.base));
   const id = newId();
   return {
     type: 'Feature',
@@ -2435,6 +2542,7 @@ export function derivedFeature(source, geometry) {
 }
 
 export function clearFeatures() {
+  finishLayerEdit();
   // Los datasets cerrados son trabajo ajeno: se quitan desde su fila, no
   // borrando el dibujo.
   const quedan = state.features.filter((f) => isLockedFeature(f));
@@ -2448,6 +2556,8 @@ export const setExtendFrom = (extendFrom) => set({ extendFrom });
 export function loadFeatures(features) {
   resetHistory();
   set({
+    layerEdit: null,
+    editFeatures: null,
     features,
     selection: [],
     draft: null,
@@ -2559,6 +2669,8 @@ export function loadProject({
   resetHistory();
   if (Array.isArray(sections)) loadSavedSections(sections);
   const patch = {
+    layerEdit: null,
+    editFeatures: null,
     features: Array.isArray(features) ? features : [],
     draft: null,
     selection: [],
@@ -2629,6 +2741,8 @@ export function loadProject({
 export function resetProject() {
   resetHistory();
   set({
+    layerEdit: null,
+    editFeatures: null,
     features: [],
     draft: null,
     selection: [],
@@ -2867,6 +2981,7 @@ export function isLockedFeature(f, locked = lockedStraboKeys()) {
 
 /** Lo que las herramientas pueden modificar: todo menos lo que está cerrado. */
 export function unlockedFeatures() {
+  if (state.layerEdit) return state.editFeatures;
   const locked = lockedStraboKeys();
   if (locked.size === 0) return state.features;
   return state.features.filter((f) => !isLockedFeature(f, locked));
@@ -2880,6 +2995,14 @@ export function visibleFeatures() {
     const k = keyOf(f);
     return !k || !hidden.has(k);
   });
+}
+
+/**
+ * Lo que un toque puede elegir: lo que se ve del dibujo o, editando una capa
+ * de GeoPackage, solo lo de esa capa.
+ */
+export function pickableFeatures() {
+  return state.layerEdit ? state.editFeatures : visibleFeatures();
 }
 
 /** Ids de elementos cerrados, para limpiar una selección. */
@@ -3215,6 +3338,7 @@ export function addImportedLayers(list) {
  * @returns {{features, units, warnings, stats}|null} null si la capa ya no está
  */
 export function adoptImported(id) {
+  finishLayerEdit();
   const capa = state.imported.find((l) => l.id === id);
   if (!capa) return null;
 
@@ -3262,7 +3386,127 @@ export function restoreImportedLayers(list) {
   set({ imported: [...state.imported, ...nuevas], layers });
 }
 
+/* ---------- editar una capa importada en su propio formato ---------- */
+
+/** Herramientas que sirven sobre la capa que se edita, según su geometría. */
+export function layerEditTools() {
+  const out = new Set(['navigate', 'select', 'vertices']);
+  const capa = editedLayer();
+  if (!capa) return out;
+  if (capa.kind === 'point') return out.add(CONTROL_POINT_TOOL);
+  out.add('cut').add('reshape').add(capa.kind === 'polygon' ? 'polygon' : 'line');
+  if (capa.kind === 'polygon') out.add('hole');
+  return out;
+}
+
+/** La capa que se está editando, o null. */
+export function editedLayer() {
+  if (!state.layerEdit) return null;
+  return state.imported.find((l) => l.id === state.layerEdit.id) || null;
+}
+
+/**
+ * Abre una capa importada para editarla tal cual, sin pasarla al dibujo.
+ *
+ * El historial del dibujo se aparta: dentro, deshacer recorre solo lo hecho en
+ * la capa, y al terminar toda la edición queda como UN paso.
+ */
+export function startLayerEdit(id) {
+  if (state.layerEdit) finishLayerEdit();
+  const capa = state.imported.find((l) => l.id === id);
+  if (!capa) return false;
+  if (state.draft) setTool('navigate');
+  const layerEdit = { id, base: capa, past, future };
+  past = [];
+  future = [];
+  set({
+    layerEdit,
+    editFeatures: startWorking(capa),
+    selection: [],
+    extendFrom: null,
+    pendingControlPoint: null,
+    tool: 'select',
+    layers: state.layers.map((l) => (l.id === id && !l.visible ? { ...l, visible: true } : l)),
+  });
+  return true;
+}
+
+/** Cierra la edición y deja los cambios en la capa. */
+export function finishLayerEdit() {
+  if (!state.layerEdit) return;
+  if (state.draft) {
+    if (TRANSIENT_KINDS.has(state.draft.kind)) cancelDraft();
+    else finishDraft();
+  }
+  const { base, past: antes, future: despues } = state.layerEdit;
+  const hubo = past.length > 0;
+  const patch = hubo ? workingPatch(state.editFeatures) : {};
+  past = antes;
+  future = hubo ? [] : despues;
+  if (hubo) pushHistorySnapshot({ importedLayer: base });
+  set({ ...patch, layerEdit: null, editFeatures: null, selection: [], extendFrom: null, tool: 'navigate' });
+}
+
+/** Cierra la edición y devuelve la capa a como estaba al abrirla. */
+export function discardLayerEdit() {
+  if (!state.layerEdit) return;
+  const { base, past: antes, future: despues } = state.layerEdit;
+  past = antes;
+  future = despues;
+  set({
+    imported: state.imported.map((l) =>
+      l.id === base.id ? { ...l, geojson: base.geojson, deletedIds: base.deletedIds } : l,
+    ),
+    layerEdit: null,
+    editFeatures: null,
+    draft: null,
+    selection: [],
+    extendFrom: null,
+    tool: 'navigate',
+  });
+}
+
+/** Añade un elemento dibujado y lo deja elegido, para rellenar sus campos. */
+function addToEditedLayer(geometry) {
+  const nuevo = newWorking(geometry, fieldsOf(state.layerEdit.base));
+  pushHistory();
+  set({
+    ...workingPatch([...state.editFeatures, nuevo]),
+    draft: null,
+    selection: [nuevo.properties.id],
+    layerFeatureAdded: nuevo.properties.id,
+  });
+}
+
+/** Escribe atributos en los elementos elegidos de la capa. */
+export function updateLayerAttributes(patch) {
+  if (!state.layerEdit || !state.selection.length) return;
+  const lista = patchAttributes(state.editFeatures, new Set(state.selection), patch);
+  if (lista.every((f, i) => f === state.editFeatures[i])) return;
+  pushHistory();
+  set(workingPatch(lista));
+}
+
+/** Separa los elementos multiparte elegidos en uno por parte. */
+export function explodeSelected() {
+  if (!state.layerEdit || !state.selection.length) return 0;
+  const ids = new Set(state.selection);
+  const campos = fieldsOf(state.layerEdit.base);
+  const elegidos = [];
+  const lista = state.editFeatures.flatMap((f) => {
+    if (!ids.has(f.properties.id)) return [f];
+    const piezas = explodeWorking(f, campos);
+    elegidos.push(...piezas.map((x) => x.properties.id));
+    return piezas;
+  });
+  if (lista.length === state.editFeatures.length) return 0;
+  pushHistory();
+  set({ ...workingPatch(lista), selection: elegidos });
+  return elegidos.length;
+}
+
 export function removeImported(id) {
+  if (state.layerEdit && state.layerEdit.id === id) discardLayerEdit();
   set({
     imported: state.imported.filter((l) => l.id !== id),
     layers: state.layers.filter((l) => l.id !== id),

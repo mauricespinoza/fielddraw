@@ -140,9 +140,72 @@ export function encodeGeoPackageBinary(geometry, srsId = 4326) {
   return out;
 }
 
+/* ---------------------------------------------------- escribir con Z y M */
+
+/** Número de base de los tipos ISO WKB: 1000 lleva Z, 2000 M y 3000 las dos. */
+const ISO_BASE = { '': 0, z: 1000, m: 2000, zm: 3000 };
+
+/**
+ * Como `encodeGeoPackageBinary`, pero conservando las ordenadas de más. Lo usa
+ * solo guardar en el GeoPackage original: el dibujo es siempre XY.
+ *
+ * @param {''|'z'|'m'|'zm'} dims qué lleva cada coordenada detrás de X e Y
+ */
+export function encodeGeoPackageBinaryDims(geometry, srsId, dims = '') {
+  if (!dims) return encodeGeoPackageBinary(geometry, srsId);
+  const n = 2 + dims.length;
+  const base = ISO_BASE[dims];
+  const size = (g) => {
+    const c = g.coordinates;
+    if (g.type === 'Point') return 5 + n * 8;
+    if (g.type === 'LineString') return 9 + c.length * n * 8;
+    if (g.type === 'Polygon') return 9 + c.reduce((s, r) => s + 4 + r.length * n * 8, 0);
+    const type = g.type.slice(5);
+    return 9 + c.reduce((s, p) => s + size({ type, coordinates: p }), 0);
+  };
+  const head = 40;
+  const out = new Uint8Array(head + size(geometry));
+  out.set(encodeGeoPackageBinary({ type: 'Point', coordinates: [0, 0] }, srsId).subarray(0, 8));
+  const dv = new DataView(out.buffer);
+  envelopeOf(geometry).forEach((v, i) => dv.setFloat64(8 + i * 8, v, true));
+  let o = head;
+  const u32 = (v) => {
+    dv.setUint32(o, v, true);
+    o += 4;
+  };
+  const punto = (c) => {
+    for (let i = 0; i < n; i++) {
+      dv.setFloat64(o, c[i] ?? 0, true);
+      o += 8;
+    }
+  };
+  const anillo = (r) => {
+    u32(r.length);
+    for (const c of r) punto(c);
+  };
+  const escribir = (g) => {
+    const c = g.coordinates;
+    dv.setUint8(o++, 1);
+    u32(WKB_TYPE[g.type] + base);
+    if (g.type === 'Point') punto(c);
+    else if (g.type === 'LineString') anillo(c);
+    else if (g.type === 'Polygon') {
+      u32(c.length);
+      for (const r of c) anillo(r);
+    } else {
+      u32(c.length);
+      const type = g.type.slice(5);
+      for (const p of c) escribir({ type, coordinates: p });
+    }
+  };
+  escribir(geometry);
+  return out;
+}
+
 /* ------------------------------------------------------------------- leer */
 
-function readGeometry(dv, cur) {
+/** @param {{full?: boolean, dims?: string}} opts con `full`, conserva Z y M */
+function readGeometry(dv, cur, opts = {}) {
   const le = dv.getUint8(cur.o) === 1;
   cur.o += 1;
   const raw = dv.getUint32(cur.o, le);
@@ -164,12 +227,15 @@ function readGeometry(dv, cur) {
     t -= 1000;
   }
   if (hasSrid) cur.o += 4;
+  if (opts.full && dims > 2) opts.dims = dims === 4 ? 'zm' : raw % 10000 >= 2000 ? 'm' : 'z';
 
   const readPoint = () => {
     const x = dv.getFloat64(cur.o, le);
     const y = dv.getFloat64(cur.o + 8, le);
+    const c = [x, y];
+    if (opts.full) for (let i = 2; i < dims; i++) c.push(dv.getFloat64(cur.o + i * 8, le));
     cur.o += dims * 8;
-    return [x, y];
+    return c;
   };
   const readRing = () => {
     const n = dv.getUint32(cur.o, le);
@@ -198,19 +264,19 @@ function readGeometry(dv, cur) {
     case 4: {
       const n = readCount();
       const out = new Array(n);
-      for (let i = 0; i < n; i++) out[i] = readGeometry(dv, cur).coordinates;
+      for (let i = 0; i < n; i++) out[i] = readGeometry(dv, cur, opts).coordinates;
       return { type: 'MultiPoint', coordinates: out };
     }
     case 5: {
       const n = readCount();
       const out = new Array(n);
-      for (let i = 0; i < n; i++) out[i] = readGeometry(dv, cur).coordinates;
+      for (let i = 0; i < n; i++) out[i] = readGeometry(dv, cur, opts).coordinates;
       return { type: 'MultiLineString', coordinates: out };
     }
     case 6: {
       const n = readCount();
       const out = new Array(n);
-      for (let i = 0; i < n; i++) out[i] = readGeometry(dv, cur).coordinates;
+      for (let i = 0; i < n; i++) out[i] = readGeometry(dv, cur, opts).coordinates;
       return { type: 'MultiPolygon', coordinates: out };
     }
     default:
@@ -219,6 +285,17 @@ function readGeometry(dv, cur) {
 }
 
 export function decodeGeoPackageBinary(bytes) {
+  return decodeBlob(bytes);
+}
+
+/** Igual, con todas las ordenadas. @returns {{geometry, dims: string}|null} */
+export function decodeGeoPackageBinaryFull(bytes) {
+  const opts = { full: true, dims: '' };
+  const geometry = decodeBlob(bytes, opts);
+  return geometry && { geometry, dims: opts.dims };
+}
+
+function decodeBlob(bytes, opts) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (u8.length < 8 || u8[0] !== 0x47 || u8[1] !== 0x50) {
     throw new Error('Blob sin cabecera GeoPackage ("GP")');
@@ -232,5 +309,5 @@ export function decodeGeoPackageBinary(bytes) {
 
   const offset = 8 + envBytes;
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
-  return readGeometry(dv, { o: offset });
+  return readGeometry(dv, { o: offset }, opts);
 }

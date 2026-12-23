@@ -100,6 +100,23 @@ export function pointInPolygon(p, rings) {
   return true;
 }
 
+const pointsOf = (g) => (g.type === 'Point' ? [g.coordinates] : g.coordinates);
+
+/**
+ * ¿Cae el punto dentro de un polígono, o de alguna parte de uno multiparte?
+ * `pts` son sus anillos proyectados, en el orden de `ringsOf`.
+ */
+function insideAnyPart(geometry, p, pts) {
+  if (geometry.type === 'Polygon') return pointInPolygon(p, pts);
+  if (geometry.type !== 'MultiPolygon') return false;
+  let i = 0;
+  return geometry.coordinates.some((parte) => {
+    const anillos = pts.slice(i, i + parte.length);
+    i += parte.length;
+    return pointInPolygon(p, anillos);
+  });
+}
+
 /**
  * Elemento bajo el dedo. Prioriza el más cercano al borde; un polígono tocado
  * en su interior cuenta como distancia cero, para que se pueda seleccionar sin
@@ -114,10 +131,12 @@ export function pickFeature(features, screen, project, tolerance) {
     // resuelven por distancia directa. El símbolo es alto y estrecho, así que
     // se les da algo más de margen que a una línea, o habría que apuntar
     // justo al trazo de rumbo para seleccionarlos.
-    if (f.geometry.type === 'Point') {
-      const q = project(f.geometry.coordinates);
-      const dist = Math.hypot(screen[0] - q.x, screen[1] - q.y);
-      if (dist <= tolerance + 6 && (!best || dist < best.dist)) best = { feature: f, dist };
+    if (f.geometry.type === 'Point' || f.geometry.type === 'MultiPoint') {
+      for (const c of pointsOf(f.geometry)) {
+        const q = project(c);
+        const dist = Math.hypot(screen[0] - q.x, screen[1] - q.y);
+        if (dist <= tolerance + 6 && (!best || dist < best.dist)) best = { feature: f, dist };
+      }
       continue;
     }
 
@@ -135,7 +154,7 @@ export function pickFeature(features, screen, project, tolerance) {
       const near = nearestOnPolyline(screen, r.pts, r.closed);
       if (near) dist = Math.min(dist, Math.sqrt(near.distSq));
     }
-    if (f.geometry.type === 'Polygon' && pointInPolygon(screen, rings.map((r) => r.pts))) {
+    if (insideAnyPart(f.geometry, screen, rings.map((r) => r.pts))) {
       dist = 0;
     }
     if (dist <= tolerance && (!best || dist < best.dist)) best = { feature: f, dist };
@@ -237,9 +256,12 @@ export function featuresInRegion(features, region, project, { contain = false } 
 
     // Una medida de rumbo y manteo es un punto y no tiene anillos: `ringsOf`
     // devuelve vacío, y sin esta rama el lazo no se llevaba ni una sola.
-    if (f.geometry.type === 'Point') {
-      const q = project(f.geometry.coordinates);
-      if (dentro([q.x, q.y])) out.push(f.properties.id);
+    if (f.geometry.type === 'Point' || f.geometry.type === 'MultiPoint') {
+      const toca = pointsOf(f.geometry).some((c) => {
+        const q = project(c);
+        return dentro([q.x, q.y]);
+      });
+      if (toca) out.push(f.properties.id);
       continue;
     }
 
@@ -273,10 +295,7 @@ export function featuresInRegion(features, region, project, { contain = false } 
     }
     // La región entera dentro del polígono: ningún vértice suyo está dentro y
     // ningún borde se cruza, pero el lazo sí está sobre el elemento.
-    if (
-      f.geometry.type === 'Polygon' &&
-      pointInPolygon(ring[0], anillos.map((r) => r.pts))
-    ) {
+    if (insideAnyPart(f.geometry, ring[0], anillos.map((r) => r.pts))) {
       out.push(f.properties.id);
     }
   }

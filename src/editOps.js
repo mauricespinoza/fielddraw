@@ -9,12 +9,26 @@ import {
 } from './geometryOps.js';
 import { confirmTopology } from './topology.js';
 import { reshapeGeometry } from './reshape.js';
+import { isMultipart } from './layerEdit.js';
 
 /**
  * Orquestación de las herramientas de edición avanzada. Aísla al store de
  * JSTS: aquí se decide qué elementos se tocan y con qué atributos quedan las
  * piezas resultantes.
  */
+
+/**
+ * Cortar, restar, redibujar y unir trabajan con geometrías simples. En el
+ * dibujo todas lo son; en una capa de GeoPackage un elemento puede tener
+ * varias partes, y elegir por la persona cuál se toca saldría mal.
+ */
+function requireSingleParts(list) {
+  if (list.some((f) => isMultipart(f.geometry))) {
+    throw new Error(
+      'That feature has several parts. Open its attributes and use Separate parts first.',
+    );
+  }
+}
 
 /**
  * Aplica una línea de corte. Si hay selección, corta solo lo seleccionado;
@@ -27,7 +41,7 @@ export async function applyCut(cut) {
   let cutter;
   let cutterId = null;
   if (cut && cut.type === 'feature') {
-    const f = st.features.find((x) => x.properties.id === cut.id);
+    const f = store.workingFeatures().find((x) => x.properties.id === cut.id);
     if (!f) throw new Error('The cutting feature no longer exists');
     // Un polígono corta por su borde; de eso se encarga geometryOps.
     cutter = f.geometry;
@@ -43,6 +57,7 @@ export async function applyCut(cut) {
   const base = st.selection.length ? store.selectedFeatures() : store.unlockedFeatures();
   // El cortador nunca se corta a sí mismo.
   const targets = base.filter((f) => f.properties.id !== cutterId);
+  requireSingleParts(targets);
 
   const removed = [];
   const added = [];
@@ -91,6 +106,7 @@ export async function applyHole(hole) {
 
   // Sin selección, todo lo editable: un dataset de StraboSpot cerrado no se toca.
   const base = st.selection.length ? store.selectedFeatures() : store.unlockedFeatures();
+  if (st.selection.length) requireSingleParts(base);
   let targets = base.filter((f) => f.geometry && f.geometry.type === 'Polygon');
 
   if (!st.selection.length) {
@@ -172,9 +188,10 @@ export function applyReshape(linea) {
     );
   }
 
+  requireSingleParts(store.selectedFeatures());
   const ids = new Set(st.selection);
   let redibujados = 0;
-  const features = st.features.map((f) => {
+  const features = store.workingFeatures().map((f) => {
     if (!ids.has(f.properties.id)) return f;
     const geometry = reshapeGeometry(f.geometry, linea.coords);
     if (!geometry) return f;
@@ -203,11 +220,12 @@ export function applyTopology() {
 
   const result = confirmTopology(targets, { toleranceMeters: st.topoTolerance });
   const byId = new Map(result.features.map((f) => [f.properties.id, f]));
-  const features = st.features.map((f) => byId.get(f.properties.id) || f);
+  const actuales = store.workingFeatures();
+  const features = actuales.map((f) => byId.get(f.properties.id) || f);
 
   const cambio =
     result.fusionados > 0 || result.insertados > 0
-      ? features.some((f, i) => f !== st.features[i])
+      ? features.some((f, i) => f !== actuales[i])
       : false;
   if (cambio) {
     store.pushHistory();
@@ -307,6 +325,7 @@ function closeRing(coords) {
 export async function applyMerge() {
   const sel = store.selectedFeatures();
   if (sel.length < 2) throw new Error('Select at least two features to merge');
+  requireSingleParts(sel);
 
   const kinds = new Set(sel.map((f) => f.geometry.type));
   if (kinds.size > 1) throw new Error('Lines and polygons cannot be merged together');

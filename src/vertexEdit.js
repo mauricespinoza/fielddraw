@@ -20,6 +20,19 @@ export function ringsOfFeature(feature) {
   if (g.type === 'Polygon') {
     return { rings: g.coordinates.map((r) => dropClosing(r)), closed: true };
   }
+  /*
+   * Puntos y multiparte: solo llegan desde la edición de una capa de
+   * GeoPackage, cuyos elementos llevan `src`. Los puntos de control del dibujo
+   * se siguen ignorando: moverían o borrarían el punto quien solo quería tocar
+   * el nodo de una línea que pasa por él. Las partes se aplanan a una lista de anillos y `geometryFromRings`
+   * las vuelve a repartir.
+   */
+  if (g.type === 'Point' && feature.src) return { rings: [[g.coordinates]], closed: false };
+  if (g.type === 'MultiPoint') return { rings: g.coordinates.map((c) => [c]), closed: false };
+  if (g.type === 'MultiLineString') return { rings: g.coordinates.map((l) => l.slice()), closed: false };
+  if (g.type === 'MultiPolygon') {
+    return { rings: g.coordinates.flat().map((r) => dropClosing(r)), closed: true };
+  }
   return null;
 }
 
@@ -35,6 +48,16 @@ function dropClosing(ring) {
 export function geometryFromRings(feature, rings) {
   const g = feature.geometry;
   if (g.type === 'LineString') return { type: 'LineString', coordinates: rings[0] };
+  if (g.type === 'Point') return { type: 'Point', coordinates: rings[0][0] };
+  if (g.type === 'MultiPoint') return { type: 'MultiPoint', coordinates: rings.map((r) => r[0]) };
+  if (g.type === 'MultiLineString') return { type: 'MultiLineString', coordinates: rings };
+  if (g.type === 'MultiPolygon') {
+    let i = 0;
+    return {
+      type: 'MultiPolygon',
+      coordinates: g.coordinates.map((p) => p.map(() => [...rings[i], rings[i++][0]])),
+    };
+  }
   return { type: 'Polygon', coordinates: rings.map((r) => [...r, r[0]]) };
 }
 
@@ -246,7 +269,9 @@ export function insertVertex(features, target, lngLat) {
 /** Mínimo de vértices para que la geometría siga siendo válida. */
 function minVertices(feature) {
   // Un anillo de polígono necesita 3, sin contar el punto de cierre.
-  return feature.geometry.type === 'LineString' ? 2 : 3;
+  const t = feature.geometry.type;
+  if (t.endsWith('Point')) return 1;
+  return t.endsWith('LineString') ? 2 : 3;
 }
 
 /**

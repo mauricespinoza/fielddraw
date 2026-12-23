@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.3.1';
+export const APP_VERSION = '1.6.0';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,14 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.6.0',
+    highlights: [
+      'Imported GeoPackage layers can now be edited in two ways; ✎ in Layers asks which. Edit the GeoPackage layer keeps it as it is — QGIS style, columns, every point — while you move nodes, draw, split, merge, reshape or delete, and edit its attributes (press and hold a feature, or the Attributes button). Save .gpkg then gives you the original file with only those rows changed: same coordinate system, styles and other tables. Convert to FieldDraw is what ✎ did before: the layer moves into the drawing with FieldDraw symbology.',
+      'To save on top of the original, import the GeoPackage again if it was imported with an earlier version; otherwise the edits go to a new file without the QGIS style.',
+      'GeoPackage layers in PSAD56 or SAD69 now land where they should: without the datum shift they were drawn about 500 m (PSAD56) or 80 m (SAD69) off. Import again the ones you already had.',
+    ],
+  },
   {
     version: '1.3.1',
     highlights: [
