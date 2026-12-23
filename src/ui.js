@@ -124,6 +124,7 @@ import {
 import { layerChanges } from './layerEdit.js';
 import { exportGeoPackage, importGeoPackage } from './gpkg/index.js';
 import { exportMapImage, pageSizeMm } from './mapExport.js';
+import { isGeoTiffName } from './geotiffTiles.js';
 import { MBTILES_WARN_BYTES, openTileFile, readTileBytes } from './tiles.js';
 import {
   forgetImportedFile,
@@ -3912,9 +3913,23 @@ async function doOpenTiles(file) {
   setBusy(`Opening ${file.name}…`);
   try {
     const id = `tiles-${Date.now().toString(36)}`;
-    const descriptor = await openTileFile(file, id);
+    const descriptor = isGeoTiffName(file.name)
+      ? await openGeoTiffAsking(file, id)
+      : await openTileFile(file, id);
+    if (!descriptor) return;
     store.addTileSet(descriptor);
-    await rememberImported(id, 'tiles', file);
+    await rememberImported(id, 'tiles', file, descriptor.derived);
+    if (descriptor.protocol === 'geotiff') {
+      const [w, h] = descriptor.pixels;
+      showBanner(
+        `${descriptor.label}: ${w} × ${h} px, ${descriptor.crs}.` +
+          (descriptor.stretched
+            ? ' It holds one band of values (an elevation model?), shown here in greys; it is not used as the elevation source.'
+            : ''),
+        'info',
+      );
+      return;
+    }
     const kind = descriptor.tileKind === 'vector' ? 'vector' : 'raster';
     const zooms = `z${descriptor.minzoom}–${descriptor.maxzoom}`;
     const extra =
@@ -3926,6 +3941,32 @@ async function doOpenTiles(file) {
     showBanner(`Could not open the map: ${err.message}`);
   } finally {
     setBusy(null);
+  }
+}
+
+/**
+ * Abre un `.tif` y, si no declara su sistema de coordenadas, lo pregunta.
+ *
+ * @returns {Promise<object|null>} null si se canceló la pregunta
+ */
+async function openGeoTiffAsking(file, id) {
+  const onProgress = (f) => setBusy(`Preparing ${file.name}… ${Math.round(f * 100)}%`);
+  let epsg;
+  let aviso = '';
+  for (;;) {
+    try {
+      return await openTileFile(file, id, { epsg, onProgress });
+    } catch (err) {
+      if (err.code !== 'NO_CRS' && !(epsg && ['BAD_EPSG', 'UNKNOWN_CRS'].includes(err.code))) throw err;
+      if (epsg) aviso = `${err.message}.\n\n`;
+    }
+    const r = prompt(
+      `${aviso}${file.name} has coordinates but does not say in which system. Type its EPSG code:\n\n` +
+        '32719 / 32718 — WGS 84 UTM 19S / 18S\n24879 / 24878 — PSAD56 UTM 19S / 18S\n29189 / 29188 — SAD69 UTM 19S / 18S\n4326 — lat/long',
+      epsg ? String(epsg) : '32719',
+    );
+    if (r === null) return null;
+    epsg = Number(String(r).replace(/\D/g, '')) || -1;
   }
 }
 
@@ -6402,7 +6443,7 @@ async function currentOfflineFiles() {
   return records
     .filter((r) => abiertos.has(r.id) && r.file)
     .map((r) => {
-      const f = { role: r.role === 'dem' ? 'dem' : 'tiles', name: r.name || r.file.name, file: r.file };
+      const f = { role: r.role === 'dem' ? 'dem' : 'tiles', name: r.name || r.file.name, file: r.file, epsg: r.derived && r.derived.epsg };
       return r.role === ROLE_GPKG ? { ...f, role: ROLE_GPKG, id: r.id } : f;
     });
 }
@@ -6578,10 +6619,13 @@ async function openPackagedFiles(files) {
     }
     try {
       const id = `${f.role === 'dem' ? 'dem' : 'tiles'}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-      const descriptor = await openTileFile(f.file, id);
+      const descriptor = await openTileFile(f.file, id, {
+        epsg: f.epsg,
+        onProgress: (p) => setBusy(`Preparing ${f.name}… ${Math.round(p * 100)}%`),
+      });
       if (f.role === 'dem') store.setDemSet(descriptor);
       else store.addTileSet(descriptor);
-      await rememberImported(id, f.role === 'dem' ? 'dem' : 'tiles', f.file);
+      await rememberImported(id, f.role === 'dem' ? 'dem' : 'tiles', f.file, descriptor.derived);
       hechos.push(f.name);
     } catch (err) {
       fallos.push(`${f.name}: ${err.message}`);
@@ -7014,6 +7058,13 @@ function renderImportMenu() {
  * calculados sobre el color de una imagen satelital.
  */
 async function doImportDem(file) {
+  if (isGeoTiffName(file.name)) {
+    showBanner(
+      'A GeoTIFF cannot be the elevation source yet: convert it to Terrain-RGB PMTiles. To see it as an image on the map, use Choose a file… above.',
+      'warn',
+    );
+    return;
+  }
   setBusy(`Opening ${file.name}…`);
   try {
     const id = `dem-${Date.now().toString(36)}`;
@@ -7072,12 +7123,12 @@ function demSamplerFor(descriptor) {
  * dice, en vez de dejar creer que quedó guardado: alguien que cuenta con su
  * mapa base cargado se entera en el cerro, no antes.
  */
-async function rememberImported(id, role, file) {
+async function rememberImported(id, role, file, derived) {
   try {
     // Del modelo de elevación hay uno solo: el anterior deja de servir en
     // cuanto se carga otro, y quedaría ocupando disco para siempre.
     if (role === 'dem') await forgetImportedFilesByRole('dem');
-    await rememberImportedFile({ id, role, file });
+    await rememberImportedFile({ id, role, file, derived });
   } catch (err) {
     showBanner(
       `${file.name} is open for this session, but could not be stored for the next one (${err.message}). You will have to import it again after a reload.`,
@@ -7499,7 +7550,7 @@ export async function restoreImportedFiles() {
   const fallidos = [];
 
   const abrir = (rec) =>
-    openTileFile(rec.file, rec.id).then(
+    openTileFile(rec.file, rec.id, { derived: rec.derived }).then(
       (descriptor) => ({ descriptor }),
       (error) => ({ error }),
     );
@@ -8297,7 +8348,7 @@ export function initUI() {
     e.target.value = ''; // permite reimportar el mismo archivo
     if (!file) return;
     const name = file.name.toLowerCase();
-    if (name.endsWith('.mbtiles') || name.endsWith('.pmtiles')) doOpenTiles(file);
+    if (name.endsWith('.mbtiles') || name.endsWith('.pmtiles') || isGeoTiffName(name)) doOpenTiles(file);
     else doImportGeoPackage(file);
   });
   $('file-dem').addEventListener('change', (e) => {

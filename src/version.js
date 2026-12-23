@@ -48,7 +48,7 @@ export const APP_TOOLS = [
   ['Scale', 'Pick a working scale, snap the map to it, calibrate the screen.'],
   ['Samples', 'Every sample on the map in one filterable list; tap one to fly to its point and read its description.'],
   ['Layers · Units · Symbols', 'Layer visibility, the unit catalogue, and line styling.'],
-  ['Import · Export', 'GeoPackage, Shapefile, GeoJSON, offline maps (MBTiles/PMTiles).'],
+  ['Import · Export', 'GeoPackage, Shapefile, GeoJSON, offline maps (MBTiles/PMTiles), georeferenced images (GeoTIFF).'],
   ['StraboSpot', 'Load several datasets of a project, each locked 🔒 and with its eye 👁; unlock one or several to edit them, ⟳ to bring in what others changed, ⬆ to send your edits back. Or upload the drawing as a new dataset.'],
   ['Project', 'Save/open the project, export the map as an SVG/PNG/PDF sheet.'],
 ];
@@ -65,6 +65,12 @@ export const CHANGELOG = [
       'Imported GeoPackage layers can now be edited in two ways; ✎ in Layers asks which. Edit the GeoPackage layer keeps it as it is — QGIS style, columns, every point — while you move nodes, draw, split, merge, reshape or delete, and edit its attributes (press and hold a feature, or the Attributes button). Save .gpkg then gives you the original file with only those rows changed: same coordinate system, styles and other tables. Convert to FieldDraw is what ✎ did before: the layer moves into the drawing with FieldDraw symbology.',
       'To save on top of the original, import the GeoPackage again if it was imported with an earlier version; otherwise the edits go to a new file without the QGIS style.',
       'GeoPackage layers in PSAD56 or SAD69 now land where they should: without the datum shift they were drawn about 500 m (PSAD56) or 80 m (SAD69) off. Import again the ones you already had.',
+    ],
+  },
+  {
+    version: '1.5.0',
+    highlights: [
+      'Import georeferenced images (.tif, GeoTIFF): Import ▸ Choose a file… places a scanned map or an orthophoto by its own coordinates, under your drawing. UTM and lat/long in WGS 84, SIRGAS, PSAD56 and SAD69 are reprojected on the fly, with the datum shift for Chile. It behaves like any offline map — order, opacity, image adjustments, back after a reload without signal, and included in the .zip package. A large file without pyramids takes a while the first time only.',
     ],
   },
   {

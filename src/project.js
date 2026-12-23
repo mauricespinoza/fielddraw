@@ -125,6 +125,7 @@ export async function buildProjectPackage(name, files, onProgress, { imported } 
     return path;
   };
   const dentro = files.map((f) => ({
+    ...(f.epsg ? { epsg: f.epsg } : {}),
     path: unico('files', seguro(f.name, 'file')),
     role: f.role,
     name: f.name,
@@ -137,12 +138,13 @@ export async function buildProjectPackage(name, files, onProgress, { imported } 
     label: l.label,
     blob: new Blob([stringifyCompact(l)], { type: 'application/json' }),
   }));
-  data.offlineFiles = dentro.map(({ path, role, name: n, id }) => ({
+  data.offlineFiles = dentro.map(({ path, role, name: n, id, epsg }) => ({
     path,
     role,
     name: n,
     // Solo los GeoPackage originales: sus capas los citan por esta clave.
     ...(id ? { id } : {}),
+    ...(epsg ? { epsg } : {}),
   }));
   data.importedLayers = capasDentro.map(({ path, id, label }) => ({ path, id, label }));
   const blob = await buildZip(
@@ -195,7 +197,13 @@ export async function readProjectPackage(zipFile) {
     }
     const role = ['dem', 'gpkg'].includes(m.role) ? m.role : 'tiles';
     const nombre = m.name || e.name.replace(/^files\//, '');
-    files.push({ role, name: nombre, file: new File([e.blob], nombre), ...(m.id ? { id: String(m.id) } : {}) });
+    files.push({
+      role,
+      name: nombre,
+      file: new File([e.blob], nombre),
+      ...(m.id ? { id: String(m.id) } : {}),
+      ...(m.epsg ? { epsg: m.epsg } : {}),
+    });
   }
   const importedLayers = [];
   for (const m of Array.isArray(manifestCapas) ? manifestCapas : []) {
