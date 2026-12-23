@@ -18,6 +18,7 @@ import {
   isControlPoint,
   labelColumnFor,
 } from '../controlPoints.js';
+import { datumWithoutShift, shiftFor, withShift } from './datum.js';
 import { attributeValue } from './text.js';
 import { decodeGeoPackageBinary, encodeGeoPackageBinary, envelopeOf } from './wkb.js';
 import {
@@ -75,12 +76,12 @@ function loadProj4() {
   return proj4Promise;
 }
 
-const WGS84_WKT =
+export const WGS84_WKT =
   'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","6326"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4326"]]';
 
 /* ============================================================== EXPORTAR */
 
-const SCHEMA = `
+export const SCHEMA = `
 PRAGMA application_id = 1196444487;
 PRAGMA user_version = 10300;
 
@@ -522,7 +523,7 @@ export async function exportGeoPackage(features, units, ornaments, controlPointS
 
 /* ============================================================== IMPORTAR */
 
-function rowsOf(db, sql, params) {
+export function rowsOf(db, sql, params) {
   const out = [];
   const stmt = db.prepare(sql);
   if (params) stmt.bind(params);
@@ -531,7 +532,7 @@ function rowsOf(db, sql, params) {
   return out;
 }
 
-function tableExists(db, name) {
+export function tableExists(db, name) {
   return rowsOf(db, `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, [name]).length > 0;
 }
 
@@ -551,22 +552,48 @@ function kindFromGeometry(g) {
   return null;
 }
 
-/** Reproyecta in situ; devuelve false si no se pudo construir la transformación. */
-async function makeReprojector(db, srsId, warnings) {
+/**
+ * El centro de una tabla en su propio sistema, según `gpkg_contents`. Al
+ * importar y al guardar se lee del mismo archivo original, así que las dos
+ * veces sale la misma franja de datum.
+ */
+function tableCenter(db, table) {
+  const b = rowsOf(db, `SELECT min_x, max_x, min_y, max_y FROM gpkg_contents WHERE table_name = ?`, [table])[0];
+  if (!b || [b.min_x, b.max_x, b.min_y, b.max_y].some((v) => !Number.isFinite(v))) return null;
+  return [(b.min_x + b.max_x) / 2, (b.min_y + b.max_y) / 2];
+}
+
+/**
+ * La transformación del sistema de una tabla a EPSG:4326, con su `inverse`.
+ * Null si ya está en 4326 o si no se pudo construir (con aviso).
+ */
+export async function makeReprojector(db, srsId, warnings, table) {
   if (srsId === 4326 || srsId === 0 || srsId === -1) return null;
   const rows = rowsOf(db, `SELECT definition, organization, organization_coordsys_id FROM gpkg_spatial_ref_sys WHERE srs_id = ?`, [srsId]);
   const def = rows[0] && rows[0].definition;
   try {
     const proj4 = await loadProj4();
-    const source = def && def !== 'undefined' ? def : `EPSG:${srsId}`;
+    let source = def && def !== 'undefined' ? def : `EPSG:${srsId}`;
+    const datum = datumWithoutShift(source);
+    if (datum) {
+      const centro = tableCenter(db, table);
+      const aprox = centro && proj4(withShift(source, shiftFor(datum, null)), 'EPSG:4326').forward(centro);
+      source = withShift(source, shiftFor(datum, aprox));
+    }
     const fwd = proj4(source, 'EPSG:4326');
     // Prueba de humo: si la transformación no produce números, no sirve.
     const probe = fwd.forward([0, 0]);
     if (!Number.isFinite(probe[0]) || !Number.isFinite(probe[1])) throw new Error('invalid transformation');
-    return (c) => {
+    const reproject = (c) => {
       const r = fwd.forward([c[0], c[1]]);
       return [r[0], r[1]];
     };
+    // La vuelta, para guardar en su CRS lo que se editó aquí en 4326.
+    reproject.inverse = (c) => {
+      const r = fwd.inverse([c[0], c[1]]);
+      return [r[0], r[1]];
+    };
+    return reproject;
   } catch (err) {
     warnings.push(
       `Could not reproject from EPSG:${srsId} (${err.message}). The layer is loaded with its original coordinates and will probably not line up with the map.`,
@@ -575,9 +602,35 @@ async function makeReprojector(db, srsId, warnings) {
   }
 }
 
-function mapCoords(coords, fn) {
+export function mapCoords(coords, fn) {
   if (typeof coords[0] === 'number') return fn(coords);
   return coords.map((c) => mapCoords(c, fn));
+}
+
+/** Un nombre de tabla o columna, entrecomillado para SQL. */
+export const quoteId = (name) => `"${String(name).replace(/"/g, '""')}"`;
+
+/** Alias del rowid al leer una tabla: no es una columna suya. */
+const ROW_KEY = '__fielddraw_rowid__';
+
+/**
+ * Las filas de una tabla con su rowid, que es la clave con que se vuelve a
+ * encontrar cada elemento al guardar. Una vista no lo tiene: se lee igual,
+ * sin clave.
+ */
+function rowsWithKey(db, table) {
+  try {
+    return rowsOf(db, `SELECT rowid AS ${ROW_KEY}, * FROM ${quoteId(table)}`);
+  } catch {
+    return rowsOf(db, `SELECT * FROM ${quoteId(table)}`);
+  }
+}
+
+/** Las columnas de atributos de una tabla, con su tipo declarado. */
+function fieldsOfTable(db, table, geomCol) {
+  return rowsOf(db, `PRAGMA table_info(${quoteId(table)})`)
+    .filter((c) => c.name !== geomCol)
+    .map((c) => ({ name: c.name, type: c.type || 'TEXT', pk: c.pk > 0 }));
 }
 
 /**
@@ -617,9 +670,9 @@ export async function importGeoPackage(arrayBuffer) {
 
       const geomCol = gc.column_name;
       const srsId = Number(gc.srs_id ?? c.srs_id ?? 4326);
-      const reproject = await makeReprojector(db, srsId, warnings);
+      const reproject = await makeReprojector(db, srsId, warnings, table);
 
-      const rows = rowsOf(db, `SELECT * FROM "${table}"`);
+      const rows = rowsWithKey(db, table);
       const features = [];
       let badGeoms = 0;
       let kind = geomKindOf(gc.geometry_type_name);
@@ -640,12 +693,19 @@ export async function importGeoPackage(arrayBuffer) {
 
         const properties = {};
         for (const [k, v] of Object.entries(row)) {
-          if (k === geomCol) continue;
+          if (k === geomCol || k === ROW_KEY) continue;
           // Texto limpio, y un BLOB que es texto (las Notes de StraboSpot) como
           // texto: ver `gpkg/text.js`. Otro binario no tiene cómo enseñarse.
           properties[k] = attributeValue(v);
         }
-        features.push({ type: 'Feature', properties, geometry });
+        // El rowid va FUERA de las propiedades: no es un atributo de la carta.
+        const rowId = row[ROW_KEY];
+        features.push({
+          type: 'Feature',
+          ...(Number.isInteger(rowId) ? { id: rowId } : {}),
+          properties,
+          geometry,
+        });
       }
       if (badGeoms > 0) warnings.push(`"${table}": ${badGeoms} unreadable geometry/geometries skipped.`);
 
@@ -673,6 +733,9 @@ export async function importGeoPackage(arrayBuffer) {
         label: c.identifier || table,
         kind: kind || 'line',
         srsId,
+        // El esquema, para editar los atributos con su tipo y poder volver a
+        // escribirlos (ver `writeBack.js`).
+        fields: fieldsOfTable(db, table, geomCol),
         geojson: { type: 'FeatureCollection', features },
         style,
       });

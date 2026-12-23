@@ -16,7 +16,7 @@
  * guarda el mapa en un archivo propio. Aquí solo sobrevive lo ya visitado.
  */
 
-const VERSION = 'v101';
+const VERSION = 'v102';
 const PRECACHE = `fielddraw-shell-${VERSION}`;
 
 /*
@@ -104,6 +104,8 @@ const SHELL = [
   './src/idb.js',
   './src/importedFiles.js',
   './src/importedStyle.js',
+  './src/layerEdit.js',
+  './src/layerEditPanel.js',
   './src/mapExport.js',
   './src/mapFrame.js',
   './src/mapView.js',
@@ -173,9 +175,12 @@ const SHELL = [
   './src/strabo/push.js',
   './src/styles/app.css',
   './src/gpkg/index.js',
+  './src/gpkg/datum.js',
   './src/gpkg/qml.js',
+  './src/gpkg/rtree.js',
   './src/gpkg/text.js',
   './src/gpkg/wkb.js',
+  './src/gpkg/writeBack.js',
 
   './vendor/maplibre-gl.js',
   './vendor/maplibre-gl.css',

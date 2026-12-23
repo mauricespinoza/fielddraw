@@ -124,8 +124,10 @@ export function confirmTopology(features, { toleranceMeters = 5 } = {}) {
   const proj = projector(features);
   const xy = proj.to;
 
-  // Geometrías utilizables; las demás (puntos, multi*) pasan intactas.
-  const parsed = features.map((f) => ringsOfFeature(f));
+  // Geometrías utilizables; los puntos pasan intactos.
+  const parsed = features.map((f) =>
+    f.geometry && !f.geometry.type.endsWith('Point') ? ringsOfFeature(f) : null,
+  );
 
   /* ---------- 1. fusión de vértices coincidentes ---------- */
 

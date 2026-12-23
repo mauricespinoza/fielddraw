@@ -97,13 +97,18 @@
     <link rel="modulepreload" href="./src/geotiffWorker.js" />
     <link rel="modulepreload" href="./src/lzw.js" />
     <link rel="modulepreload" href="./src/gpkg/index.js" />
+    <link rel="modulepreload" href="./src/gpkg/datum.js" />
     <link rel="modulepreload" href="./src/gpkg/qml.js" />
+    <link rel="modulepreload" href="./src/gpkg/rtree.js" />
     <link rel="modulepreload" href="./src/gpkg/text.js" />
     <link rel="modulepreload" href="./src/gpkg/wkb.js" />
+    <link rel="modulepreload" href="./src/gpkg/writeBack.js" />
     <link rel="modulepreload" href="./src/hiking.js" />
     <link rel="modulepreload" href="./src/idb.js" />
     <link rel="modulepreload" href="./src/importedFiles.js" />
     <link rel="modulepreload" href="./src/importedStyle.js" />
+    <link rel="modulepreload" href="./src/layerEdit.js" />
+    <link rel="modulepreload" href="./src/layerEditPanel.js" />
     <link rel="modulepreload" href="./src/mapExport.js" />
     <link rel="modulepreload" href="./src/mapFrame.js" />
     <link rel="modulepreload" href="./src/mapView.js" />
@@ -196,7 +201,7 @@
       <div class="splash-card">
         <img class="splash-icon" src="./icons/favicon.svg" width="112" height="112" alt="" />
         <div class="splash-name"><span class="brand-name-a">Field</span><span class="brand-name-b">Draw</span></div>
-        <div class="splash-version" id="splash-version">v1.5.0</div>
+        <div class="splash-version" id="splash-version">v1.6.0</div>
         <div class="splash-bar" aria-hidden="true"><i></i></div>
       </div>
     </div>
@@ -1174,6 +1179,14 @@
         <button class="pill wide" id="btn-gps-required-enable">Enable GPS</button>
       </div>
 
+      <div class="dropdown hidden" id="layer-edit-menu">
+        <header>
+          <h2 id="layer-edit-title">Edit layer</h2>
+          <button class="icon-btn close-x" id="btn-close-layer-edit-menu" aria-label="Close">✕</button>
+        </header>
+        <div id="layer-edit-body"></div>
+      </div>
+
       <!-- Atributos de un spot de StraboSpot: solo lectura, es dato ajeno. -->
       <!-- Visor de atributos, compartido por los spots de StraboSpot y por las
            capas importadas de un GeoPackage: es la misma pregunta hecha sobre
@@ -1977,6 +1990,16 @@
         <span class="count" id="pickdips-count">0 selected</span>
         <button class="pill accent" id="pickdips-confirm" disabled>Project dips</button>
         <button class="pill" id="pickdips-cancel">Cancel</button>
+      </div>
+
+      <!-- Editando una capa de GeoPackage en su formato (`startLayerEdit`):
+           dice cuál es y cómo se sale. Ver src/layerEditPanel.js. -->
+      <div class="pickdips-bar layer-edit-bar hidden" id="layer-edit-bar" role="toolbar" aria-label="Layer being edited">
+        <span class="layer-edit-what"><b id="layer-edit-note"></b><span class="count" id="layer-edit-count"></span></span>
+        <button class="pill" id="layer-edit-attrs" disabled>Attributes</button>
+        <button class="pill" id="layer-edit-save" disabled>Save .gpkg</button>
+        <button class="pill" id="layer-edit-discard">Discard</button>
+        <button class="pill accent" id="layer-edit-done">Done</button>
       </div>
 
       <!-- Franja de contactos: el ancho se fija viendo la banda sobre el mapa. -->

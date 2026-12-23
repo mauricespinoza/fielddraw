@@ -27,7 +27,7 @@ al código. Ver **Publicar y usar sin señal**.
 ## Pruebas
 
 ```bash
-for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust; do node test/$f.test.mjs; done
+for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt layerEdit thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust; do node test/$f.test.mjs; done
 ```
 
 1453 comprobaciones sin dependencias: simplificación, simbología, estilo, store,
@@ -2761,12 +2761,51 @@ puede depender de sus atributos para esto.
 Una capa de GeoPackage entra como **referencia**: se ve, se consulta, no se
 toca. Eso está bien para un mapa de fondo, pero el trabajo real casi siempre es
 continuar un mapa que ya existe. El botón **✎** de cada capa importada, en el
-panel de Capas, la lleva **al dibujo**, y desde ahí funciona todo: nodos,
-cortar, unir, reshape, huecos, deshacer, y sale en el proyecto y en el
-GeoPackage junto al resto.
+panel de Capas, ofrece dos maneras:
 
-Es lo mismo que poner una capa en modo edición en QGIS, con una diferencia que
-conviene decir en voz alta: el dibujo tiene **una** simbología, así que al
+| | Edit the GeoPackage layer | Convert to FieldDraw |
+| --- | --- | --- |
+| Qué es la capa después | la misma capa, en su tabla | elementos del dibujo |
+| Estilo de QGIS | se conserva | se reemplaza por la simbología de FieldDraw |
+| Atributos | se editan sus propias columnas | se traducen a tipo, unidad y notas |
+| Sale en | **Save .gpkg**: el archivo original con los cambios | el proyecto y el GeoPackage de FieldDraw |
+
+#### En su formato
+
+Mientras dura la edición, las herramientas trabajan sobre esa capa y no sobre el
+dibujo: seleccionar, nodos, dibujar, cortar, unir, reshape, huecos, borrar y
+deshacer. El menú de propiedades (pulsación larga, o **Attributes** en la barra)
+muestra las columnas de la tabla, cada una con el control de su tipo. **Done**
+termina y cuenta como un solo paso de Deshacer; **Discard** la deja como estaba.
+La lógica es pura y vive en [`src/layerEdit.js`](src/layerEdit.js); la interfaz,
+en [`src/layerEditPanel.js`](src/layerEditPanel.js).
+
+Guardar **no reescribe la capa**: al importar se guarda el archivo original en
+IndexedDB, y [`src/gpkg/writeBack.js`](src/gpkg/writeBack.js) aplica sobre una
+copia suya un `UPDATE`, `INSERT` o `DELETE` por fila tocada. Así lo que
+FieldDraw no entiende (otras tablas, estilos, restricciones, disparadores) sale
+idéntico, y una fila intacta conserva sus coordenadas originales byte a byte en
+vez de ir a EPSG:4326 y volver. El índice espacial es lo delicado: sus
+disparadores usan el módulo `rtree`, que el sql.js de la app no trae, así que se
+apartan mientras se escribe y las tablas del índice se rehacen a mano
+([`src/gpkg/rtree.js`](src/gpkg/rtree.js)).
+
+Lo que conviene saber:
+
+- Un nodo nuevo o movido toma la **Z** del nodo original más cercano.
+- Un elemento **multiparte** admite mover nodos y editar atributos; para
+  cortarlo, unirlo o redibujarlo hay que usar antes *Separate parts*.
+- En **PSAD56 y SAD69** el WKT de QGIS no trae el cambio de datum, y sin él la
+  capa caía unos 500 m o 80 m corrida. [`src/gpkg/datum.js`](src/gpkg/datum.js)
+  pone los parámetros EPSG de la franja de latitud de la capa, los mismos al
+  importar y al guardar.
+- Si el original no está en el dispositivo (una capa importada antes de la
+  1.6.0), se guarda un `.gpkg` nuevo en EPSG:4326 y sin estilo, y se avisa.
+
+#### Convertida a FieldDraw
+
+La capa pasa **al dibujo**, y desde ahí funciona todo y sale en el proyecto y en
+el GeoPackage junto al resto. El precio conviene decirlo en voz alta: el dibujo tiene **una** simbología, así que al
 adoptar una capa se pierde su estilo QML. Deshacer la devuelve entera —capa,
 elementos y unidades—, y para eso el historial admite instantáneas anchas: la
 operación toca cuatro colecciones a la vez y deshacerla a medias dejaría el

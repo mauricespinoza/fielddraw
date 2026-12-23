@@ -1,5 +1,6 @@
 import * as store from './store.js';
 import { initInstallHint } from './installHint.js';
+import { forgetOrphanSources } from './importedFiles.js';
 import { createMapView } from './mapView.js';
 import {
   allowUnload,
@@ -181,6 +182,7 @@ loadSavedImportedLayers().then((capas) => {
   }
   importedRestored = true;
   guardarCapasImportadas();
+  forgetOrphanSources().catch(() => {});
 });
 let importedTimer = null;
 function guardarCapasImportadas() {
