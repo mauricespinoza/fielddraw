@@ -280,7 +280,7 @@ function readGeometry(dv, cur, opts = {}) {
       return { type: 'MultiPolygon', coordinates: out };
     }
     default:
-      throw new Error(`Tipo WKB no soportado: ${t}`);
+      throw new Error(`Unsupported WKB type: ${t}`);
   }
 }
 
@@ -298,13 +298,13 @@ export function decodeGeoPackageBinaryFull(bytes) {
 function decodeBlob(bytes, opts) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (u8.length < 8 || u8[0] !== 0x47 || u8[1] !== 0x50) {
-    throw new Error('Blob sin cabecera GeoPackage ("GP")');
+    throw new Error('Blob without a GeoPackage header ("GP")');
   }
   const flags = u8[3];
   const envelopeType = (flags >> 1) & 0x07;
   const empty = ((flags >> 4) & 1) === 1;
   const envBytes = ENVELOPE_BYTES[envelopeType];
-  if (envBytes === undefined) throw new Error(`Envelope GPKG desconocido: ${envelopeType}`);
+  if (envBytes === undefined) throw new Error(`Unknown GPKG envelope: ${envelopeType}`);
   if (empty) return null;
 
   const offset = 8 + envBytes;

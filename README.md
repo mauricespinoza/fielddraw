@@ -27,7 +27,7 @@ al código. Ver **Publicar y usar sin señal**.
 ## Pruebas
 
 ```bash
-for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt layerEdit thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust qgis qgisEdit importKind; do node test/$f.test.mjs; done
+for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt layerEdit thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust qgis qgisEdit importKind i18n; do node test/$f.test.mjs; done
 ```
 
 1453 comprobaciones sin dependencias: simplificación, simbología, estilo, store,

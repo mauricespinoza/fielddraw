@@ -13,6 +13,7 @@
  * para la misma sección sería pedirle a la red lo que ya se tiene.
  */
 
+import { observe } from './i18n/index.js';
 import * as store from './store.js';
 import { buildSection, projectContacts } from './section.js';
 import { cancelStroke, initSectionInk } from './sectionInk.js';
@@ -541,6 +542,7 @@ function togglePopOut() {
   anclaPanel = { parent: panel.parentNode, next: panel.nextSibling };
   setSectionPopup(w);
   d.body.appendChild(d.adoptNode(panel));
+  observe(d.body);
   panel.classList.add('popped');
   panel.classList.remove('collapsed');
   $('btn-section-popout').title = 'Bring the profile back into the app window';

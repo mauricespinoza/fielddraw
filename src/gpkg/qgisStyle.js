@@ -701,7 +701,7 @@ function makeWarn(warnings) {
  */
 export function parseLayerStyleNode(root, opts = {}) {
   const renderer = child(root, 'renderer-v2');
-  if (!renderer) throw new Error('El QML no trae renderer-v2');
+  if (!renderer) throw new Error('The QML has no renderer-v2');
   const kind = renderer.attrs.type;
   const warnings = [];
   const warn = makeWarn(warnings);
@@ -834,7 +834,7 @@ export function parseLayerStyleNode(root, opts = {}) {
   } else if (kind === 'heatmapRenderer') {
     warnings.push('Heatmap renderer is not supported; points are drawn as dots.');
   } else {
-    throw new Error(`Renderer no soportado: ${kind}`);
+    throw new Error(`Unsupported renderer: ${kind}`);
   }
 
   if (warn.svgFiles.size) {
@@ -849,7 +849,7 @@ export function parseLayerStyleNode(root, opts = {}) {
     root.attrs.hasScaleBasedVisibilityFlag === '1' ? scaleRange(root.attrs.maxScale, root.attrs.minScale) : null;
 
   if (rules.length === 0 && kind !== 'nullSymbol' && !labels.length) {
-    throw new Error('El QML no produjo ninguna regla utilizable');
+    throw new Error('The QML gave no usable rule');
   }
   return { version: 2, rendererType: kind, opacity: ctx.opacity, scale, rules, labels, warnings };
 }
@@ -872,14 +872,14 @@ export function parseQML(qmlText, opts = {}) {
   try {
     doc = parseXml(qmlText);
   } catch (err) {
-    throw new Error(`QML mal formado (${err.message})`);
+    throw new Error(`Malformed QML (${err.message})`);
   }
   const root = child(doc, 'qgis') || find(doc, 'qgis') || doc.children[0];
   if (!root) throw new Error('QML vacío');
   if (!child(root, 'renderer-v2')) {
     const r = path(root, 'maplayer') || null;
     if (r && child(r, 'renderer-v2')) return parseLayerStyleNode(r, opts);
-    throw new Error('El QML no trae renderer-v2');
+    throw new Error('The QML has no renderer-v2');
   }
   return parseLayerStyleNode(root, opts);
 }

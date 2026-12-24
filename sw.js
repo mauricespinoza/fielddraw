@@ -16,7 +16,7 @@
  * guarda el mapa en un archivo propio. Aquí solo sobrevive lo ya visitado.
  */
 
-const VERSION = 'v105';
+const VERSION = 'v106';
 const PRECACHE = `fielddraw-shell-${VERSION}`;
 
 /*
@@ -76,6 +76,9 @@ const SHELL = [
   './icons/icon-512.png',
   './icons/splash.webp',
 
+  './src/i18n/es.js',
+  './src/i18n/i18n.js',
+  './src/i18n/index.js',
   './src/adopt.js',
   './src/app.js',
   './src/areaCache.js',

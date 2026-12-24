@@ -10,6 +10,7 @@ import { DEM_VERTICAL_SIGMA_M } from './dem.js';
  * La parte de cálculo (escalas, marcas de los ejes, camino) está separada del
  * DOM para poder comprobarla sin navegador.
  */
+import { translate } from './i18n/index.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -665,6 +666,7 @@ export function profileFigure(result, opts = {}) {
 
 /** El preámbulo que necesita un SVG para ser un archivo y no un fragmento. */
 function serialise(svg) {
+  translate(svg);
   return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(svg)}`;
 }
 

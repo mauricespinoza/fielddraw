@@ -50,7 +50,7 @@ export function loadSql() {
   if (!sqlPromise) {
     sqlPromise = (async () => {
       if (!globalThis.initSqlJs) await loadVendorScript('sql-wasm.js');
-      if (!globalThis.initSqlJs) throw new Error('sql.js no expuso initSqlJs');
+      if (!globalThis.initSqlJs) throw new Error('sql.js did not load');
       // El .wasm va al lado del .js, así que `locateFile` apunta a vendor/.
       return globalThis.initSqlJs({ locateFile: (f) => vendorUrl(f) });
     })();
@@ -67,7 +67,7 @@ let proj4Promise = null;
 function loadProj4() {
   if (!proj4Promise) {
     proj4Promise = loadVendorScript('proj4.js').then(() => {
-      if (!globalThis.proj4) throw new Error('proj4 no expuso el objeto global');
+      if (!globalThis.proj4) throw new Error('proj4 did not load');
       return globalThis.proj4;
     });
     proj4Promise.catch(() => {

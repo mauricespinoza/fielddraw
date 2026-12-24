@@ -15,7 +15,7 @@ export function loadJsts() {
   if (!jstsPromise) {
     jstsPromise = (async () => {
       if (!globalThis.jsts) await loadVendorScript('jsts.min.js');
-      if (!globalThis.jsts) throw new Error('jsts no expuso el objeto global');
+      if (!globalThis.jsts) throw new Error('jsts did not load');
       return globalThis.jsts;
     })();
   }

@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import { initLang } from './i18n/index.js';
 import { initInstallHint } from './installHint.js';
 import { forgetOrphanSources } from './importedFiles.js';
 import { createMapView } from './mapView.js';
@@ -53,6 +54,8 @@ import {
 } from './persistence.js';
 
 initUI();
+// Se pide ya pero no se espera: la app arranca igual mientras llega.
+initLang(() => showBanner('Could not load the Spanish texts.', 'warn'));
 
 const view = createMapView({
   // El HUD de diagnóstico del lápiz (presión, inclinación, altitud) se quitó
@@ -60,7 +63,7 @@ const view = createMapView({
   // hay nada más que dependa de él— así que aquí solo hace falta un callback
   // que no haga nada.
   onPointerInfo: () => {},
-  onContourError: (msg) => showBanner(`Curvas de nivel no disponibles: ${msg}`),
+  onContourError: (msg) => showBanner(`Contours not available: ${msg}`),
   onEditMessage: showBanner,
   onOpenProps: openPropsMenu,
   // Cualquier toque sobre el mapa cierra lo que estuviera abierto encima.

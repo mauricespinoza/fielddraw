@@ -42,7 +42,8 @@ ok('sin repetidos', new Set(shell).size === shell.length);
 console.log('== modulepreload de index.html ==');
 const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
 const pre = [...html.matchAll(/<link rel="modulepreload" href="\.\/([^"]+)"/g)].map((m) => m[1]);
-const js = modules.filter((m) => m.endsWith('.js'));
+// El diccionario español se precarga aparte, solo si hace falta.
+const js = modules.filter((m) => m.endsWith('.js') && m !== 'src/i18n/es.js');
 ok('cada módulo de src/ se precarga', js.every((m) => pre.includes(m)), js.filter((m) => !pre.includes(m)).join(', '));
 ok('no se precarga nada que no exista', pre.every((p) => existsSync(join(ROOT, p))));
 ok('la precarga va después del import map', html.indexOf('type="importmap"') < html.indexOf('rel="modulepreload"'));
