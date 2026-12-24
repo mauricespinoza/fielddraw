@@ -16,7 +16,7 @@
  * guarda el mapa en un archivo propio. Aquí solo sobrevive lo ya visitado.
  */
 
-const VERSION = 'v104';
+const VERSION = 'v105';
 const PRECACHE = `fielddraw-shell-${VERSION}`;
 
 /*
@@ -102,6 +102,7 @@ const SHELL = [
   './src/geotiffWorker.js',
   './src/lzw.js',
   './src/idb.js',
+  './src/importKind.js',
   './src/importedFiles.js',
   './src/importedStyle.js',
   './src/qgisSymbols.js',

@@ -3362,6 +3362,13 @@ export function resetStraboStyle() {
   set({ straboStyle: defaultStraboStyle() });
 }
 
+let lastStamp = 0;
+/** Sello de tiempo que nunca se repite, aunque dos archivos entren en el mismo milisegundo. */
+function uniqueStamp() {
+  lastStamp = Math.max(Date.now(), lastStamp + 1);
+  return lastStamp.toString(36);
+}
+
 /** @param {'structures'|'observations'|'lines'} category
  *  @param {string[]|null} values null = sin filtro, todos visibles */
 export function setStraboFilter(category, values) {
@@ -3372,7 +3379,7 @@ export function setStraboFilter(category, values) {
 
 export function addImportedLayers(list) {
   if (!list.length) return;
-  const stamp = Date.now().toString(36);
+  const stamp = uniqueStamp();
   const nuevosGrupos = [];
   const porCamino = new Map();
   /*
@@ -3430,7 +3437,7 @@ export function addImportedLayers(list) {
  */
 export function applyImportedUpdates(updates) {
   if (!updates.length) return;
-  const stamp = Date.now().toString(36);
+  const stamp = uniqueStamp();
   const porId = new Map(updates.map((u) => [u.id, u]));
   const nuevosGrupos = [];
   const porCamino = new Map();
