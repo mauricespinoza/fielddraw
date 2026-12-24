@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.6.1';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,12 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.6.1',
+    highlights: [
+      'Every slider in the app (layer opacity and image adjustments, symbology, settings, profile) now follows your finger, the Pencil or the mouse from anywhere on the bar, and the map changes while you drag. Before, on iPhone and iPad the ones in Layers mostly only jumped when tapped.',
+    ],
+  },
   {
     version: '1.6.0',
     highlights: [
