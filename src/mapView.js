@@ -24,6 +24,7 @@ import {
 import { baseOpacityOf, buildImportedLayers, importedBaseOpacityOf } from './importedStyle.js';
 import { installQgisImages } from './qgisSymbols.js';
 import { SnapIndex, buildGraph, tracePath } from './snapping.js';
+import { opacityOnlyChanges } from './layerOpacity.js';
 import { buildTileLayers, disposeTileSet } from './tiles.js';
 import {
   BASE_OPACITY,
@@ -445,6 +446,9 @@ export function createMapView({
     container,
     style: {
       version: 8,
+      // Sin transición: por omisión cada cambio de opacidad o de brillo tarda
+      // 300 ms en llegar, y al arrastrar un deslizador el mapa iba siempre atrás.
+      transition: { duration: 0, delay: 0 },
       // Las fuentes van en vendor/, no en demotiles.maplibre.org: si no, las
       // etiquetas de las curvas de nivel desaparecen en cuanto no hay señal.
       // Se concatena en vez de usar `new URL()` porque MapLibre necesita los
@@ -3933,7 +3937,13 @@ export function createMapView({
     pendingCpMarker.setLngLat(pc.lngLat).addTo(map);
   }
 
+  /** La lista de capas del aviso anterior, para saber qué cambió en ella. */
+  let capasAntes = store.getState().layers;
+
   store.subscribe(() => {
+    const capasAhora = store.getState().layers;
+    const soloOpacidad = store.changed('layers') ? opacityOnlyChanges(capasAntes, capasAhora) : null;
+    capasAntes = capasAhora;
     if (store.changed('pendingControlPoint')) syncPendingControlPoint();
     if (store.changed('demSet')) rebuildTerrainSource();
     if (store.changed('terrain3d') || store.changed('terrainExaggeration')) applyTerrain();
@@ -4017,7 +4027,12 @@ export function createMapView({
       !store.changed('tileSets') &&
       (store.changed('layers') || store.changed('layerGroups'))
     ) {
-      applyLayerStack(map, store.getState().layers);
+      // Mover un grupo o apagarlo cambia lo que se ve: ahí no vale el atajo.
+      if (soloOpacidad && !store.changed('layerGroups')) {
+        for (const l of soloOpacidad) for (const id of mlIdsFor(l)) applyOpacity(map, id, l.opacity);
+      } else {
+        applyLayerStack(map, store.getState().layers);
+      }
     }
     if (store.changed('rasterAdjust')) {
       for (const l of store.getState().layers) {
@@ -4060,8 +4075,13 @@ export function createMapView({
 
     // Durante un arrastre de vértice el índice se gestiona a mano (con la
     // geometría editada excluida), así que no hay que rehacerlo en cada frame.
+    // Tampoco lo cambia la opacidad de una capa: se engancha a lo mismo.
+    const soloCambioOpacidad =
+      soloOpacidad &&
+      !['features', 'editFeatures', 'imported', 'draft', 'layerGroups'].some((k) => store.changed(k));
     if (
       !drag &&
+      !soloCambioOpacidad &&
       (store.changed('features') ||
         store.changed('editFeatures') ||
         store.changed('imported') ||

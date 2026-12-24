@@ -68,6 +68,12 @@ export const CHANGELOG = [
     ],
   },
   {
+    version: '1.6.1',
+    highlights: [
+      'Every slider in the app (layer opacity and image adjustments, symbology, settings, profile) now follows your finger, the Pencil or the mouse from anywhere on the bar, and the map changes while you drag. Before, on iPhone and iPad the ones in Layers mostly only jumped when tapped.',
+    ],
+  },
+  {
     version: '1.6.0',
     highlights: [
       'Imported GeoPackage layers can now be edited in two ways; ✎ in Layers asks which. Edit the GeoPackage layer keeps it as it is — QGIS style, columns, every point — while you move nodes, draw, split, merge, reshape or delete, and edit its attributes (press and hold a feature, or the Attributes button). Save .gpkg then gives you the original file with only those rows changed: same coordinate system, styles and other tables. Convert to FieldDraw is what ✎ did before: the layer moves into the drawing with FieldDraw symbology.',
