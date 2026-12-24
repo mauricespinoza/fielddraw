@@ -1115,6 +1115,29 @@ body,
   flex: 1;
 }
 
+/*
+ * Deslizador que se arrastra desde cualquier punto de la barra (`slider.js`).
+ * El gesto es del envoltorio, no del <input>: el nativo de Safari en iOS solo
+ * responde si el dedo cae justo en el botón. `pan-y` deja desplazar el panel
+ * aunque el dedo empiece encima de la barra.
+ */
+.drag-slider {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.drag-slider input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  pointer-events: none;
+}
+
 .opacity-value {
   font-size: 11px;
   color: var(--muted);

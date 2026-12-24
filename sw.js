@@ -16,7 +16,7 @@
  * guarda el mapa en un archivo propio. Aquí solo sobrevive lo ya visitado.
  */
 
-const VERSION = 'v102';
+const VERSION = 'v103';
 const PRECACHE = `fielddraw-shell-${VERSION}`;
 
 /*
@@ -117,6 +117,8 @@ const SHELL = [
   './src/profile.js',
   './src/project.js',
   './src/rasterAdjust.js',
+  './src/slider.js',
+  './src/layerOpacity.js',
   './src/reshape.js',
   './src/section.js',
   './src/average.js',

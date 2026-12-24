@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import { dragSlider } from './slider.js';
 import { NEUTRAL, PRESETS, RANGES, isNeutral, matchPreset } from './rasterAdjust.js';
 import { NOTATION_DIPDIR, NOTATION_RHR, dipDirFromStrike, strikeFromDipDir } from './notation.js';
 import {
@@ -1765,7 +1766,7 @@ function layerRow(layer) {
     pct.textContent = `${Math.round(Number(range.value) * 100)}%`;
     store.setLayerOpacity(layer.id, Number(range.value));
   });
-  opacity.append(range, pct);
+  opacity.append(dragSlider(range), pct);
 
   li.append(head, opacity);
   if (ajuste) li.appendChild(ajuste.panel);
@@ -1872,8 +1873,12 @@ function adjustPanel(layer) {
     val.className = 'opacity-value';
     input.addEventListener('input', () => fijar({ [key]: Number(input.value) }));
     // Doble toque devuelve ese ajuste a cero sin tocar los demás.
-    input.addEventListener('dblclick', () => fijar({ [key]: 0 }));
-    row.append(name, input, val);
+    const barra = dragSlider(input);
+    barra.addEventListener('dblclick', () => {
+      input.value = '0';
+      fijar({ [key]: 0 });
+    });
+    row.append(name, barra, val);
     panel.appendChild(row);
     return { key, input, val };
   });
@@ -1938,10 +1943,43 @@ const LAYER_GROUPS = [
   { title: 'Basemaps', kinds: ['contours', 'hillshade', 'tiles', 'basemap'], nested: true },
 ];
 
+/**
+ * Cabeceras y listas anidadas, reutilizadas entre repintados. Si se crearan de
+ * nuevo, el panel parecería distinto en cada pasada y se volvería a montar
+ * entero: Safari suelta el deslizador que se está arrastrando en cuanto su fila
+ * sale del documento, aunque vuelva a entrar enseguida.
+ */
+const groupHeaders = new Map();
+const groupNests = new Map();
+
 function groupHeader(title) {
-  const li = document.createElement('li');
-  li.className = 'layer-group';
-  li.textContent = title;
+  if (!groupHeaders.has(title)) {
+    const li = document.createElement('li');
+    li.className = 'layer-group';
+    li.textContent = title;
+    groupHeaders.set(title, li);
+  }
+  return groupHeaders.get(title);
+}
+
+/** Pone estos hijos en el nodo, y no toca nada si ya son esos y en ese orden. */
+function setChildren(node, hijos) {
+  const ya = node.children;
+  if (ya.length === hijos.length && hijos.every((el, i) => ya[i] === el)) return;
+  node.replaceChildren(...hijos);
+}
+
+function groupNest(title, filas) {
+  if (!groupNests.has(title)) {
+    const li = document.createElement('li');
+    li.className = 'layer-nest-host';
+    const ul = document.createElement('ul');
+    ul.className = 'layer-nest';
+    li.appendChild(ul);
+    groupNests.set(title, li);
+  }
+  const li = groupNests.get(title);
+  setChildren(li.firstChild, filas);
   return li;
 }
 
@@ -2007,33 +2045,15 @@ function renderLayers() {
     if (g.nested) {
       // Anidado de verdad: una lista dentro de la lista, sangrada bajo su
       // cabecera, para que se vea que los fondos son un conjunto aparte.
-      const nest = document.createElement('li');
-      nest.className = 'layer-nest-host';
-      const ul = document.createElement('ul');
-      ul.className = 'layer-nest';
-      ul.append(...filas);
-      nest.appendChild(ul);
-      desired.push(nest);
+      desired.push(groupNest(g.title, filas));
     } else {
       desired.push(...filas);
     }
   }
 
-  /*
-   * Reordenar sin recrear: recrear mataría el arrastre de un slider en curso.
-   * La comparación mira las FILAS y no los envoltorios —las cabeceras y el
-   * <li> que anida los fondos se crean nuevos en cada pasada—, así que se
-   * compara la lista de filas ya cacheadas, que es lo único que puede cambiar.
-   */
-  const filasDe = (nodo) =>
-    nodo.classList.contains('layer-nest-host') ? [...nodo.firstChild.children] : [nodo];
-  const actuales = [...list.children].flatMap(filasDe);
-  const buscadas = desired.flatMap(filasDe);
-  const mismoOrden =
-    actuales.length === buscadas.length &&
-    list.children.length === desired.length &&
-    buscadas.every((el, i) => actuales[i] === el);
-  if (!mismoOrden) list.replaceChildren(...desired);
+  // Reordenar sin recrear ni volver a montar: cualquiera de las dos cosas
+  // mataría el arrastre de un deslizador en curso (ver `groupHeaders`).
+  setChildren(list, desired);
 
   layers.forEach((l) => {
     const row = layerRows.get(l.id);
