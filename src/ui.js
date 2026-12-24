@@ -199,6 +199,7 @@ import {
   APP_VERSION,
   CHANGELOG,
 } from './version.js';
+import { t as tr } from './i18n/index.js';
 import { initStraboPanel, removeStraboDatasetAsk, toggleStraboLock } from './strabo/panel.js';
 import {
   SHORTCUTS,
@@ -822,7 +823,7 @@ function placeManualDipAtGps() {
 /** Quita el aviso «elige dónde va el dato» si es el que está puesto. */
 const DIP_PLACE_NUDGE = 'Choose where the dip goes first: Tap on the map, or your GPS position.';
 function dismissDipPlaceNudge() {
-  if ($('banner-text').textContent === DIP_PLACE_NUDGE && !$('banner').classList.contains('hidden')) {
+  if ([DIP_PLACE_NUDGE, tr(DIP_PLACE_NUDGE)].includes($('banner-text').textContent) && !$('banner').classList.contains('hidden')) {
     $('banner-close').click();
   }
 }
@@ -3252,8 +3253,14 @@ const CLICK_OUTSIDE_EXEMPT = [
  * entera —o envuelve, como en PC— no sobra nada y no se pone ninguna.
  */
 function wireTopRowFade() {
-  const fila = document.querySelector('.top-right');
-  if (!fila) return;
+  for (const fila of document.querySelectorAll('.top-right, .toolbar')) fadeEdges(fila);
+  // Notas largas: dos líneas, y completas al tocarlas (`.hint` en app.css).
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('a, button, input, select')) e.target.closest('.hint')?.classList.toggle('open');
+  });
+}
+
+function fadeEdges(fila) {
   const medir = () => {
     const resto = fila.scrollWidth - fila.clientWidth;
     fila.classList.toggle('more-l', resto > 1 && fila.scrollLeft > 4);
@@ -4575,7 +4582,7 @@ function aboutSection(parent, titulo) {
  */
 /** Cuántas versiones recientes traen el detalle completo de sus cambios;
  * las anteriores se resumen a una sola línea — ver la nota en `renderAbout`. */
-const ABOUT_DETAILED_RELEASES = 2;
+const ABOUT_DETAILED_RELEASES = 1;
 
 function renderAbout() {
   const body = $('about-body');
@@ -5764,7 +5771,7 @@ function demNoticeMuted() {
 /**
  * Formatos de elevación que se pueden traer de fuera, de mejor a peor.
  *
- * **PMTiles con teselas Terrain-RGB es el formato**, y la respuesta no es de
+ * **PMTiles with Terrain-RGB tiles es el formato**, y la respuesta no es de
  * gusto sino de lo que un navegador puede hacer sin ayuda:
  *
  * - Es **un solo archivo** y se lee por **rangos HTTP**: se baja el pedazo que
@@ -5786,13 +5793,13 @@ function demNoticeMuted() {
 const DEM_IMPORT_FORMATS = [
   {
     ext: '.pmtiles',
-    label: 'PMTiles con teselas Terrain-RGB',
-    note: 'un archivo, leído por rangos: es el que conviene',
+    label: 'PMTiles with Terrain-RGB tiles',
+    note: 'one file, read by ranges: the recommended one',
   },
   {
     ext: '.mbtiles',
-    label: 'MBTiles con teselas Terrain-RGB',
-    note: 'igual de bueno, pero se carga entero en memoria',
+    label: 'MBTiles with Terrain-RGB tiles',
+    note: 'just as good, but loaded whole into memory',
   },
 ];
 
@@ -7657,7 +7664,6 @@ export function renderAreaMenu() {
  */
 async function doCheckArea(area, boton) {
   boton.disabled = true;
-  const antes = boton.textContent;
   boton.textContent = 'Checking…';
   try {
     const r = await checkArea(area);
@@ -7677,7 +7683,7 @@ async function doCheckArea(area, boton) {
     showBanner(`Could not check the area: ${err.message}`);
   } finally {
     boton.disabled = false;
-    boton.textContent = antes;
+    boton.textContent = 'Check';
   }
 }
 

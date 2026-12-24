@@ -2482,7 +2482,7 @@ export function setSelectedContactUnits({ above, below }) {
 /* ---------- unidades ---------- */
 
 export function addUnit({ name, code, color }) {
-  const unit = { id: newId(), name: name || 'Unidad sin nombre', code: code || '', color: color || '#9e9e9e' };
+  const unit = { id: newId(), name: name || 'Unnamed unit', code: code || '', color: color || '#9e9e9e' };
   set({ units: [...state.units, unit] });
   return unit;
 }

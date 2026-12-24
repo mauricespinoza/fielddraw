@@ -43,7 +43,7 @@ let pmtilesPromise = null;
 function loadPmtiles() {
   if (!pmtilesPromise) {
     pmtilesPromise = loadVendorScript('pmtiles.js').then(() => {
-      if (!globalThis.pmtiles) throw new Error('pmtiles no expuso el objeto global');
+      if (!globalThis.pmtiles) throw new Error('pmtiles did not load');
       return globalThis.pmtiles;
     });
     // Un fallo no se queda pegado: el siguiente intento vuelve a cargarlo.
@@ -71,7 +71,7 @@ async function maybeGunzip(bytes) {
  */
 export async function readMbtilesTile(key, z, x, y) {
   const entry = mbtilesRegistry.get(key);
-  if (!entry) throw new Error(`MBTiles no registrado: ${key}`);
+  if (!entry) throw new Error(`MBTiles not registered: ${key}`);
 
   // MBTiles indexa en TMS: la fila 0 es la de más al sur, al revés que XYZ.
   const tmsY = (1 << z) - 1 - y;
@@ -240,7 +240,7 @@ export async function openTileFile(file, id, opts) {
   }
   if (name.endsWith('.pmtiles')) return openPmtiles(file, id);
   if (name.endsWith('.mbtiles')) return openMbtiles(file, id);
-  throw new Error('Formato no reconocido: se esperaba .mbtiles, .pmtiles o .tif');
+  throw new Error('Unknown format: expected .mbtiles, .pmtiles or .tif');
 }
 
 /**

@@ -110,7 +110,7 @@ export function eventCombo(e) {
 const POR_COMBO = new Map();
 for (const s of SHORTCUTS) {
   for (const k of s.keys) {
-    if (POR_COMBO.has(k)) throw new Error(`Atajo duplicado: ${k}`);
+    if (POR_COMBO.has(k)) throw new Error(`Duplicate shortcut: ${k}`);
     POR_COMBO.set(k, s.id);
   }
 }

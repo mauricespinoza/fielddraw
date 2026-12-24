@@ -342,7 +342,7 @@ let demSource = null;
 function ensureDemSource() {
   if (demSource) return demSource;
   const DemSource = mlcontour.DemSource || (mlcontour.default && mlcontour.default.DemSource);
-  if (!DemSource) throw new Error('maplibre-contour no expone DemSource');
+  if (!DemSource) throw new Error('maplibre-contour did not load');
   demSource = new DemSource({
     url: TERRARIUM_URL,
     encoding: 'terrarium',
