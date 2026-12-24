@@ -62,7 +62,7 @@ export const CHANGELOG = [
   {
     version: '1.6.1',
     highlights: [
-      'The sliders in Layers (opacity, and brightness, contrast, saturation and hue) now follow your finger, the Pencil or the mouse from anywhere on the bar, and the map changes while you drag. Before, on iPhone and iPad they mostly only jumped when tapped.',
+      'Every slider in the app (layer opacity and image adjustments, symbology, settings, profile) now follows your finger, the Pencil or the mouse from anywhere on the bar, and the map changes while you drag. Before, on iPhone and iPad the ones in Layers mostly only jumped when tapped.',
     ],
   },
   {

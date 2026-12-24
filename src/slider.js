@@ -124,3 +124,13 @@ export function dragSlider(input) {
 
   return wrap;
 }
+
+/** Pone el envoltorio a todos los deslizadores escritos en el HTML. */
+export function wireSliders(root = document) {
+  for (const input of root.querySelectorAll('input[type="range"]')) {
+    if (input.closest('.drag-slider')) continue;
+    const hueco = document.createComment('');
+    input.replaceWith(hueco);
+    hueco.replaceWith(dragSlider(input));
+  }
+}

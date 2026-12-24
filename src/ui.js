@@ -1,5 +1,5 @@
 import * as store from './store.js';
-import { dragSlider } from './slider.js';
+import { dragSlider, wireSliders } from './slider.js';
 import { NEUTRAL, PRESETS, RANGES, isNeutral, matchPreset } from './rasterAdjust.js';
 import { NOTATION_DIPDIR, NOTATION_RHR, dipDirFromStrike, strikeFromDipDir } from './notation.js';
 import {
@@ -1543,7 +1543,7 @@ function symbField(types, key, value, what) {
     setSymb(types, { [key]: v });
   });
 
-  row.append(name, range, num);
+  row.append(name, dragSlider(range), num);
   return row;
 }
 
@@ -2761,7 +2761,7 @@ export function openPropsMenu(screen) {
     pct.textContent = `${Math.round(Number(range.value) * 100)}%`;
     store.updateSelectedProps({ opacity: Number(range.value) });
   });
-  opRow.append(range, pct);
+  opRow.append(dragSlider(range), pct);
   op.appendChild(opRow);
 
   // Geometría
@@ -8133,6 +8133,7 @@ function syncSettingsUI() {
 }
 
 export function initUI() {
+  wireSliders();
   $('t-nav').addEventListener('click', () => store.setTool('navigate'));
   $('t-line').addEventListener('click', () => store.setTool('line'));
   $('t-poly').addEventListener('click', () => store.setTool('polygon'));

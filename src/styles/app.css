@@ -1111,10 +1111,6 @@ body,
   padding: 2px 4px 0;
 }
 
-.layer-opacity input {
-  flex: 1;
-}
-
 /*
  * Deslizador que se arrastra desde cualquier punto de la barra (`slider.js`).
  * El gesto es del envoltorio, no del <input>: el nativo de Safari en iOS solo
@@ -1124,18 +1120,28 @@ body,
 .drag-slider {
   display: flex;
   align-items: center;
-  flex: 1;
-  min-width: 0;
   min-height: 34px;
   cursor: pointer;
   touch-action: pan-y;
 }
 
 .drag-slider input[type='range'] {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 auto;
   margin: 0;
   pointer-events: none;
+}
+
+/* Donde comparte fila con un número, ocupa lo que quede. */
+.layer-opacity .drag-slider,
+.layer-adjust-row .drag-slider,
+.tol-row .drag-slider {
+  flex: 1;
+  min-width: 0;
+}
+
+.layer-opacity .drag-slider input,
+.symb-field .drag-slider input {
+  min-width: 0;
 }
 
 .opacity-value {
