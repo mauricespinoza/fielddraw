@@ -33,7 +33,7 @@ function harness(opts = {}) {
     onStrokeProgress: () => {},
     onStrokeEnd: (pts) => log.push(['strokeEnd', pts.length]),
     onFinish: () => log.push(['finish']),
-    onFingerTap: (p) => log.push(['fingerTap', p]),
+    onFingerTap: (p, additive) => log.push(['fingerTap', p, additive]),
     onHover: (p, tipo) => log.push(['hover', p, tipo]),
     onLongPressArm: (p) => log.push([p ? 'arm' : 'disarm']),
     onCameraDrag: (mode, dx, dy) => log.push(['camera', mode, dx, dy]),
@@ -46,6 +46,11 @@ function harness(opts = {}) {
     cb.onDragStart = (p) => log.push(['dragStart', p]);
     cb.onDragMove = (p) => log.push(['dragMove', p]);
     cb.onDragEnd = (p, info) => log.push(['dragEnd', p, info]);
+  }
+  if (opts.lasso) {
+    cb.lassoMode = () => true;
+    cb.onDragCancel = () => log.push(['dragCancel']);
+    cb.onAddingToSelection = (on) => log.push(['adding', on]);
   }
   if (opts.longPress !== false) cb.onLongPress = (p) => log.push(['longPress', p]);
   // El clic secundario, cuando quien monta el controlador quiere decidir él
@@ -936,6 +941,84 @@ console.log('== Navegar → Elegir: apoyar en un lugar vacío y arrastrar ==');
     await sleep(520);
     h.ev('pointermove', { pointerType: 'touch', clientX: 360, clientY: 330 });
     ok('sin callbacks no pasa nada', !h.kinds().includes('dragStart'), JSON.stringify(h.kinds()));
+  }
+}
+
+console.log('== un dedo apoyado es el Shift del lápiz ==');
+{
+  const monta = () => harness({ drawing: false, drag: true, lasso: true });
+  const dedo = (h, tipo, id = 5, extra = {}) =>
+    h.ev(tipo, { pointerType: 'touch', pointerId: id, isPrimary: id === 5, clientX: 700, clientY: 600, ...extra });
+  const lapiz = (h, x) => {
+    h.ev('pointerdown', { pointerId: 1, isPrimary: true, clientX: x, clientY: 200 });
+    h.ev('pointerup', { pointerId: 1, isPrimary: true, clientX: x, clientY: 200 });
+  };
+  const sumas = (h) => h.log.filter((l) => l[0] === 'dragEnd').map((l) => l[2].additive);
+
+  {
+    const h = monta();
+    lapiz(h, 100);
+    dedo(h, 'pointerdown');
+    await sleep(100);
+    lapiz(h, 200);
+    lapiz(h, 300);
+    ok('mientras sigue apoyado, cada toque suma', JSON.stringify(sumas(h)) === '[false,true,true]', JSON.stringify(sumas(h)));
+    dedo(h, 'pointerup');
+    ok('soltar el dedo no selecciona nada', sumas(h).length === 3);
+    lapiz(h, 400);
+    ok('y después se vuelve a elegir de a uno', sumas(h).at(-1) === false);
+    ok('avisa al empezar y al terminar', JSON.stringify(h.log.filter((l) => l[0] === 'adding').map((l) => l[1])) === '[true,false]');
+    await sleep(10);
+    ok('el mapa no queda bloqueado', h.controller.consuming === false && h.controller.modifier === null);
+  }
+  {
+    const h = monta();
+    dedo(h, 'pointerdown', 5, { width: 120, height: 90 });
+    await sleep(100);
+    lapiz(h, 200);
+    ok('la palma no suma', sumas(h)[0] === false);
+  }
+  {
+    const h = monta();
+    dedo(h, 'pointerdown', 5);
+    dedo(h, 'pointerdown', 6);
+    await sleep(100);
+    lapiz(h, 200);
+    ok('con dos contactos el lápiz elige igual, sin sumar', JSON.stringify(sumas(h)) === '[false]', JSON.stringify(sumas(h)));
+  }
+  {
+    const h = monta();
+    h.ev('pointerdown', { pointerId: 1, isPrimary: true, clientX: 200, clientY: 200 });
+    dedo(h, 'pointerdown');
+    h.ev('pointerup', { pointerId: 1, isPrimary: true, clientX: 200, clientY: 200 });
+    dedo(h, 'pointerup');
+    const fin = h.log.filter((l) => l[0] === 'dragEnd');
+    ok('la palma que llega después no le quita el toque al lápiz', fin.length === 1 && fin[0][1][0] === 200, JSON.stringify(fin));
+  }
+  {
+    const h = monta();
+    lapiz(h, 100);
+    dedo(h, 'pointerdown');
+    await sleep(1100);
+    ok('con lápiz, el sostenido del dedo espera', !h.kinds().includes('longPress'));
+    lapiz(h, 200);
+    dedo(h, 'pointerup');
+    ok('si el lápiz llegó, no hay menú', !h.kinds().includes('longPress') && sumas(h).at(-1) === true);
+    dedo(h, 'pointerdown');
+    await sleep(1100);
+    dedo(h, 'pointerup');
+    ok('si no llegó, el menú sale al levantar', h.kinds().filter((k) => k === 'longPress').length === 1);
+  }
+  {
+    const h = monta();
+    dedo(h, 'pointerdown');
+    await sleep(100);
+    lapiz(h, 200);
+    const fin = new Event('touchend');
+    fin.touches = [];
+    h.host.dispatchEvent(fin);
+    lapiz(h, 300);
+    ok('un dedo cuyo pointerup se perdió no deja el lápiz sumando', sumas(h).at(-1) === false, JSON.stringify(sumas(h)));
   }
 }
 

@@ -2337,6 +2337,9 @@ export function createMapView({
    */
   const SYNTHETIC_CLICK_MS = 500;
 
+  /** Cuánto tiene que alejarse un trazo de Reshape para aplicarse solo. */
+  const RESHAPE_STROKE_PX = 24;
+
   /** Instante del último toque de dedo o lápiz ya atendido. Ver arriba. */
   let taponPunteroAt = 0;
 
@@ -3580,6 +3583,9 @@ export function createMapView({
       const st = store.getState();
       if (st.tool === 'select' || st.tool === 'thickness') return 'none';
       if (st.tool === 'measure' && st.measureMethod !== 'plane-fit') return 'none';
+      // Reshape es un trazo: arrastrar sin la pausa previa dejaba un solo
+      // vértice donde se apoyó el lápiz y la línea dibujada se perdía.
+      if (st.tool === 'reshape' && st.freehandMode === 'hold') return 'drag';
       return st.freehandMode;
     },
     /*
@@ -3604,6 +3610,7 @@ export function createMapView({
       return !st.draft || st.draft.kind === 'digitize-dip';
     },
     lassoMode: () => store.getState().tool === 'select',
+    onAddingToSelection: (on) => store.setAddingToSelection(on),
     onDragStart: (p) => {
       if (onMapTap) onMapTap();
       const st = store.getState();
@@ -3625,7 +3632,7 @@ export function createMapView({
     },
     onDragEnd: (p, info) => {
       const st = store.getState();
-      if (st.tool === 'select') return endLasso(p, info, !!(info && info.shiftKey));
+      if (st.tool === 'select') return endLasso(p, info, !!(info && (info.shiftKey || info.additive)));
       if (st.tool === 'measure') {
         if (digitizeDrag) return endDigitizeDrag(p, info);
         return endStrikeDrag(p, info);
@@ -3770,6 +3777,12 @@ export function createMapView({
         return;
       }
 
+      // Reshape actúa sobre lo elegido: sin nada elegido, el toque elige.
+      if (st.tool === 'reshape' && !st.selection.length && !st.draft) {
+        selectAt(screen, { tolerance: FINGER_PICK_PX });
+        return;
+      }
+
       const snap = snapAt(screen);
       const hasDraft = !!st.draft && st.draft.coords.length > 0;
       // Con trace activo el objetivo puede venir del radio holgado; si no, es
@@ -3838,11 +3851,21 @@ export function createMapView({
       stroke.reset();
       clearPreview();
       store.appendStroke(coords);
+      /*
+       * Un trazo de Reshape está completo al levantar el lápiz. Esperar un
+       * doble toque o Listo dejaba la línea dibujada sin que pasara nada, y
+       * los toques siguientes se le sumaban como vértices. Un roce corto no
+       * cuenta como trazo: es un toque con pulso.
+       */
+      if (store.getState().tool === 'reshape') {
+        const [x0, y0] = screen[0];
+        if (screen.some(([x, y]) => Math.hypot(x - x0, y - y0) > RESHAPE_STROKE_PX)) store.finishDraft();
+      }
     },
 
     onFinish: () => store.finishDraft(),
 
-    onFingerTap: (screen) => {
+    onFingerTap: (screen, additive = false) => {
       taponPunteroAt = performance.now();
       if (onMapTap) onMapTap();
       const st = store.getState();
@@ -3866,14 +3889,13 @@ export function createMapView({
       // Elegir: mientras el lápiz dibuja, el dedo es lo que se tiene a mano
       // para señalar un elemento.
       //
-      // Uno a la vez, igual que el clic: el dedo no tiene Shift, así que en
-      // tablet la selección múltiple se arma desde el menú de propiedades o
-      // con `Ctrl+A`. Alternar por omisión hacía que el segundo toque dejara
+      // Uno a la vez, igual que el clic: el Shift de la tablet es un dedo
+      // apoyado mientras toca el lápiz (`additive`). Alternar por omisión hacía que el segundo toque dejara
       // dos elementos marcados sin haberlo pedido.
       //
       // La tolerancia es la del dedo y no la del ratón: un contacto es una
       // línea de dos píxeles de ancho y la yema cubre cuarenta.
-      selectAt(screen, { tolerance: FINGER_PICK_PX });
+      selectAt(screen, { tolerance: FINGER_PICK_PX, additive });
     },
 
     onHover: (p, pointerType) => {

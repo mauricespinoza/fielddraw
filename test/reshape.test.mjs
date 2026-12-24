@@ -138,6 +138,46 @@ console.log('== reshapeGeometry sobre GeoJSON ==');
   ok('no muta la geometría original', ls.coordinates.length === 3);
 }
 
+console.log('== extremos apoyados en el contorno, sin atravesarlo ==');
+{
+  const borde = [[10 - 1e-9, 2], [16, 2], [16, 8], [9.9, 8]];
+  ok('sin tolerancia no llega a dos cruces', reshapeRing(cuadrado, [[10.1, 2], [16, 2], [16, 8], [10.1, 8]]) === null);
+  const out = reshapeRing(cuadrado, [[10.1, 2], [16, 2], [16, 8], [10.1, 8]], 0.2);
+  ok('con tolerancia, los dos extremos cuentan', out && cerca(area(out), 136, 1e-6), out && String(area(out)));
+  const uno = reshapeRing(cuadrado, [[10.1, 2], [16, 2], [16, 8], [5, 8]], 0.2);
+  ok('un cruce y un extremo apoyado', uno && cerca(area(uno), 136, 1e-6), uno && String(area(uno)));
+  ok('un cruce cuyo extremo está al lado no vale por dos', reshapeRing(cuadrado, [[9.9, 5], [15, 5]], 0.2) === null);
+  ok('con dos cruces la tolerancia no cambia nada',
+    JSON.stringify(reshapeRing(cuadrado, borde, 0.2)) === JSON.stringify(reshapeRing(cuadrado, borde)));
+}
+
+console.log('== varias partes y huecos ==');
+{
+  const cierra = (r) => [...r, r[0]];
+  const otro = cierra([[30, 0], [40, 0], [40, 10], [30, 10]]);
+  const multi = { type: 'MultiPolygon', coordinates: [[cierra(cuadrado)], [otro]] };
+  const out = reshapeGeometry(multi, [[8, -5], [8, 15]]);
+  ok('redibuja la parte cruzada', out && cerca(area(out.coordinates[0][0].slice(0, -1)), 80, 1e-6));
+  ok('y deja igual la otra', out && out.coordinates[1][0] === otro);
+  ok('sin cruzar ninguna => null', reshapeGeometry(multi, [[20, -5], [20, 15]]) === null);
+
+  const hueco = cierra([[4, 4], [6, 4], [6, 6], [4, 6]]);
+  const conHueco = { type: 'Polygon', coordinates: [cierra(cuadrado), hueco] };
+  const h = reshapeGeometry(conHueco, [[5, 4.5], [7, 4.5], [7, 5.5], [5, 5.5]]);
+  ok('si solo cruza el hueco, el hueco crece', h && cerca(area(h.coordinates[1].slice(0, -1)), 5, 1e-6));
+  ok('y el exterior no se toca', h && h.coordinates[0] === conHueco.coordinates[0]);
+}
+
+console.log('== contacto compartido: los dos vecinos quedan calzados ==');
+{
+  const a = { type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]] };
+  const b = { type: 'Polygon', coordinates: [[[10, 0], [20, 0], [20, 10], [10, 10], [10, 0]]] };
+  const linea = [[9, 2], [13, 2], [13, 8], [9, 8]];
+  const [na, nb] = [a, b].map((g) => reshapeGeometry(g, linea));
+  const s = (g) => area(g.coordinates[0].slice(0, -1));
+  ok('uno gana lo que pierde el otro', cerca(s(na), 118, 1e-6) && cerca(s(nb), 82, 1e-6), `${s(na)} ${s(nb)}`);
+}
+
 console.log('== no deja vértices duplicados consecutivos ==');
 {
   // La línea corta justo sobre un vértice del cuadrado.

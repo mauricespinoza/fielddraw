@@ -68,6 +68,61 @@ export function crossings(target, line, closed) {
   return out.filter((c, i) => i === 0 || Math.abs(c.onLine - out[i - 1].onLine) > 1e-9);
 }
 
+/** Punto de `target` más cercano a `p`, si cae a `tolerance` o menos. */
+function touchPoint(target, p, closed, tolerance) {
+  // En un plano local: un grado de longitud mide menos que uno de latitud.
+  const kx = Math.cos(p[1] * (Math.PI / 180)) || 1;
+  const n = closed ? target.length : target.length - 1;
+  let best = null;
+  for (let j = 0; j < n; j++) {
+    const a = target[j];
+    const b = target[(j + 1) % target.length];
+    const dx = (b[0] - a[0]) * kx;
+    const dy = b[1] - a[1];
+    const len = dx * dx + dy * dy;
+    const u = len ? Math.max(0, Math.min(1, ((p[0] - a[0]) * kx * dx + (p[1] - a[1]) * dy) / len)) : 0;
+    const point = [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])];
+    const d = Math.hypot((point[0] - p[0]) * kx, point[1] - p[1]);
+    if (d <= tolerance && (!best || d < best.d)) best = { d, onTarget: j + u, point };
+  }
+  return best;
+}
+
+/**
+ * Los cruces de la línea y, si no llegan a dos, los extremos que quedaron
+ * APOYADOS en el contorno sin atravesarlo.
+ *
+ * Con el lápiz se empieza y se termina el trazo sobre el borde, no pasado de
+ * él; y el snapping remata el gesto dejando el extremo exactamente encima,
+ * donde la intersección depende del último decimal. Para quien dibuja, la
+ * línea sí toca el contorno.
+ *
+ * @returns {{line: Array, cuts: Array}} la línea, alargada hasta el contorno
+ *   donde haga falta, y sus cortes ordenados
+ */
+function contacts(target, line, closed, tolerance) {
+  const cuts = crossings(target, line, closed);
+  if (cuts.length >= 2 || !(tolerance > 0) || line.length < 2) return { line, cuts };
+  const out = line.slice();
+  const kx = Math.cos(line[0][1] * (Math.PI / 180)) || 1;
+  // Un extremo que está junto al cruce que ya hay es ese mismo contacto.
+  const yaCruza = (p) =>
+    cuts.some((c) => Math.hypot((c.point[0] - p[0]) * kx, c.point[1] - p[1]) <= tolerance);
+  const inicio = yaCruza(line[0]) ? null : touchPoint(target, line[0], closed, tolerance);
+  const fin = yaCruza(line.at(-1)) ? null : touchPoint(target, line.at(-1), closed, tolerance);
+  const todos = cuts.slice();
+  if (inicio) {
+    out.unshift(inicio.point);
+    for (const c of todos) c.onLine += 1;
+    todos.unshift({ onTarget: inicio.onTarget, onLine: 0, point: inicio.point });
+  }
+  if (fin) {
+    out.push(fin.point);
+    todos.push({ onTarget: fin.onTarget, onLine: out.length - 1, point: fin.point });
+  }
+  return { line: out, cuts: todos };
+}
+
 /** Punto de una polilínea en una posición continua (índice + fracción). */
 function interpolateAt(pts, pos) {
   const n = pts.length;
@@ -134,11 +189,13 @@ function dedupe(pts) {
  *   que queda partido. Gana el mayor, o sea se RECORTA el pequeño, que es el
  *   lado que uno acaba de dejar fuera al trazar.
  *
+ * @param {number} [tolerance] a qué distancia del contorno, en grados de
+ *   latitud, un extremo de la línea cuenta como apoyado en él
  * @returns {Array<[number,number]>|null} anillo abierto (sin repetir el primer
  *   punto al final), o null si la línea no cruza lo suficiente.
  */
-export function reshapeRing(ring, line) {
-  const cuts = crossings(ring, line, true);
+export function reshapeRing(ring, trazo, tolerance = 0) {
+  const { line, cuts } = contacts(ring, trazo, true, tolerance);
   if (cuts.length < 2) return null;
 
   const first = cuts[0];
@@ -168,8 +225,8 @@ export function reshapeRing(ring, line) {
  * el primer y el último cruce se reemplaza por la línea trazada, y las dos
  * puntas se conservan.
  */
-export function reshapeLine(coords, line) {
-  const cuts = crossings(coords, line, false);
+export function reshapeLine(coords, trazo, tolerance = 0) {
+  const { line, cuts } = contacts(coords, trazo, false, tolerance);
   if (cuts.length < 2) return null;
 
   const first = cuts[0];
@@ -198,27 +255,61 @@ function dropClosing(ring) {
 }
 
 /**
- * Aplica el reshape a una geometría GeoJSON. En un polígono solo toca el
- * anillo exterior: reformar un hueco es otra operación, y mezclarlas haría
- * impredecible un gesto que ya es ambiguo de por sí.
+ * Redibuja el contorno de una parte: el anillo exterior si la línea lo cruza y,
+ * si no, los huecos que cruce. Nunca los dos a la vez: con el exterior cruzado,
+ * tocar además un hueco haría impredecible el gesto. El hueco solo se mueve
+ * cuando es lo único que la línea atraviesa —el contacto con la unidad que lo
+ * rellena—, y ahí no hay duda de qué se está corrigiendo.
+ */
+function reshapePart(anillos, line, tolerance) {
+  if (!anillos.length) return null;
+  const redibujar = (r) => {
+    const out = reshapeRing(dropClosing(r), line, tolerance);
+    return out && [...out, out[0]];
+  };
+  const exterior = redibujar(anillos[0]);
+  if (exterior) return [exterior, ...anillos.slice(1)];
+  let toco = false;
+  const huecos = anillos.slice(1).map((r) => {
+    const out = redibujar(r);
+    if (out) toco = true;
+    return out || r;
+  });
+  return toco ? [anillos[0], ...huecos] : null;
+}
+
+/** Redibuja las partes que la línea cruce y deja las demás como están. */
+function reshapeParts(partes, fn) {
+  let toco = false;
+  const out = partes.map((p) => {
+    const nueva = fn(p);
+    if (nueva) toco = true;
+    return nueva || p;
+  });
+  return toco ? out : null;
+}
+
+/**
+ * Aplica el reshape a una geometría GeoJSON, simple o de varias partes.
+ *
+ * Primero cuentan solo los cruces de verdad; los extremos apoyados en el
+ * contorno (`tolerance`) se miran si con ellos no bastó. En ese orden, el
+ * extremo de un trazo que ya redibujó una parte no arrastra a la de al lado.
  *
  * @returns {object|null} geometría nueva, o null si la línea no cruzó.
  */
-export function reshapeGeometry(geometry, line) {
+export function reshapeGeometry(geometry, line, tolerance = 0) {
   if (!geometry || !Array.isArray(line) || line.length < 2) return null;
+  const { type, coordinates } = geometry;
 
-  if (geometry.type === 'LineString') {
-    const out = reshapeLine(geometry.coordinates, line);
-    return out ? { type: 'LineString', coordinates: out } : null;
-  }
+  const aplicar = {
+    LineString: (tol) => reshapeLine(coordinates, line, tol),
+    MultiLineString: (tol) => reshapeParts(coordinates, (p) => reshapeLine(p, line, tol)),
+    Polygon: (tol) => reshapePart(coordinates, line, tol),
+    MultiPolygon: (tol) => reshapeParts(coordinates, (p) => reshapePart(p, line, tol)),
+  }[type];
+  if (!aplicar) return null;
 
-  if (geometry.type === 'Polygon') {
-    const anillos = geometry.coordinates;
-    if (!anillos.length) return null;
-    const out = reshapeRing(dropClosing(anillos[0]), line);
-    if (!out) return null;
-    return { type: 'Polygon', coordinates: [[...out, out[0]], ...anillos.slice(1)] };
-  }
-
-  return null;
+  const out = aplicar(0) || (tolerance > 0 ? aplicar(tolerance) : null);
+  return out ? { type, coordinates: out } : null;
 }

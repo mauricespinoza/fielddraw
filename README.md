@@ -450,7 +450,7 @@ vacío, con botones que todavía no respondían.
 | Cancelar elemento | Esc, o botón **Descartar** |
 | Navegar | dos dedos (siempre), o herramienta **Navegar** |
 | Seleccionar | un toque con el dedo o un clic, **en cualquier herramienta**: uno a la vez |
-| Seleccionar varios | arrastrar el lazo —a mano alzada de fábrica, rectangular desde Ajustes— rozando lo que interese; o `Shift` + clic sobre cada uno (PC) |
+| Seleccionar varios | arrastrar el lazo —a mano alzada de fábrica, rectangular desde Ajustes— rozando lo que interese; `Shift` + clic sobre cada uno (PC); o un dedo apoyado y toques del lápiz (tablet) |
 | Propiedades | **clic derecho**, o mantener pulsado ~1 s (dedo, ratón o lápiz), en cualquier herramienta y en 2D o 3D |
 | Atributos de una capa importada | mantener pulsado ~1 s donde no haya dibujo propio |
 | Cerrar la edición | tocar con el dedo fuera del trazo; también cierra paneles y menús |
@@ -464,7 +464,7 @@ vacío, con botones que todavía no respondían.
 | Cortar | seleccionar, luego **Cortar**: dibujar la línea, o tocar otro elemento |
 | Unir | seleccionar dos o más y pulsar **Unir** |
 | Compartir vértices | **Topología** (sobre la selección, o sobre todo el dibujo) |
-| Redibujar un contorno | seleccionar, luego **Reshape**: trazar una línea que entre y salga |
+| Redibujar un contorno | seleccionar, luego **Reshape**: trazar el tramo nuevo de un punto a otro del contorno; se aplica al levantar |
 | Quitar un área interior | **Hole**: dibujar el contorno de lo que sobra dentro del polígono |
 | Editar una capa importada | botón **✎** de esa capa, en el panel de Capas |
 | Espesor estratigráfico | seleccionar un dip, **Measure thickness from here**, y tocar la otra superficie |
@@ -564,6 +564,14 @@ regla:
   `<div>` de cuatro lados de siempre.
 - **`Shift`** alterna en el clic y **suma** en el lazo, que es como selecciona
   cualquier escritorio.
+- **Un dedo apoyado es el `Shift` de la tablet.** Mientras sigue en la pantalla,
+  cada toque o lazo del **lápiz** suma; al levantarlo se vuelve a elegir de a
+  uno. Desde que el lápiz baja, el dedo deja de ser un gesto propio: ni lazo, ni
+  menú, ni selección al soltarlo (`holdFinger` en `drawController.js`). No cuenta
+  un contacto ancho —la palma— ni uno que bajó a la vez que el lápiz, y con dos
+  dedos sigue siendo navegación. Con un lápiz en uso, el menú de la pulsación
+  sostenida del dedo se abre al levantarlo, porque hasta entonces puede estar
+  esperando al lápiz.
 - **Clic derecho** abre el menú de lo que haya debajo. Si lo de debajo no está
   en la selección, manda lo señalado; si sí está, el menú es de la selección
   entera: es como se le cambia la certeza, la unidad o el tipo a media docena
@@ -2452,8 +2460,20 @@ los dos usos reales:
   partido: gana el mayor, o sea se **recorta** el pequeño, que es justo el lado
   que uno acaba de dejar fuera al trazar.
 
-Solo toca el anillo exterior: reformar un hueco es otra operación, y mezclarlas
-haría impredecible un gesto que ya es ambiguo de por sí. En una línea abierta no
+**Se aplica al levantar.** Un trazo está completo cuando se suelta, y no hace
+falta la pausa del trazo libre: arrastrar ya dibuja. También se puede marcar la
+línea con toques y cerrarla con doble toque o **Listo**. Si funcionó, la
+herramienta vuelve a **Elegir** con lo redibujado marcado; quedarse en Reshape
+hacía que el siguiente toque empezara otra línea en vez de seleccionar. Si no
+funcionó se sigue en Reshape, para repetir el trazo.
+
+Los extremos no tienen que pasarse del borde: a 14 px o menos cuentan como
+apoyados en él. Solo se miran cuando con los cruces de verdad no basta.
+
+Con el exterior cruzado, los huecos no se tocan. Si la línea solo cruza un hueco,
+se redibuja el hueco. En un elemento de varias partes cambian las que la línea
+cruce. Para mover el **contacto entre dos polígonos**, seleccionar los dos: la
+misma línea los redibuja a la vez y no queda hueco ni solape. En una línea abierta no
 hay nada que elegir — se sustituye el tramo entre los dos cruces y se conservan
 las dos puntas.
 
@@ -2861,8 +2881,8 @@ apartan mientras se escribe y las tablas del índice se rehacen a mano
 Lo que conviene saber:
 
 - Un nodo nuevo o movido toma la **Z** del nodo original más cercano.
-- Un elemento **multiparte** admite mover nodos y editar atributos; para
-  cortarlo, unirlo o redibujarlo hay que usar antes *Separate parts*.
+- Un elemento **multiparte** admite mover nodos, editar atributos y redibujarlo; para
+  cortarlo o unirlo hay que usar antes *Separate parts*.
 - En **PSAD56 y SAD69** el WKT de QGIS no trae el cambio de datum, y sin él la
   capa caía unos 500 m o 80 m corrida. [`src/gpkg/datum.js`](src/gpkg/datum.js)
   pone los parámetros EPSG de la franja de latitud de la capa, los mismos al

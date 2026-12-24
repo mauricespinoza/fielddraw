@@ -51,6 +51,13 @@ const MULTI_TAP_MAX_MS = 1000;
 const MULTI_TAP_MOVE = 16; // px
 const MULTI_DOUBLE_MS = 1200;
 
+/*
+ * El dedo apoyado que hace de Shift para el lápiz: cuánto antes tiene que haber
+ * bajado, y desde qué ancho de contacto es una palma y no un dedo.
+ */
+const MODIFIER_LEAD_MS = 80;
+const PALM_PX = 70;
+
 const SWALLOWED = [
   'touchstart',
   'touchmove',
@@ -137,6 +144,8 @@ export class DrawController {
     this.primaryHoldTimer = null;
     /** Puntero con la pausa de Navegar → Elegir cumplida, o null. */
     this.holdSelectPointer = null;
+    /** El dedo apoyado que hace de Shift para el lápiz; ver `holdFinger`. */
+    this.modifier = null;
 
     this.onPointerDown = this.onPointerDown.bind(this);
     this.onPointerMove = this.onPointerMove.bind(this);
@@ -225,9 +234,82 @@ export class DrawController {
     this.secondary = null;
     this.clearPrimaryHold();
     this.multi = null;
+    this.releaseModifier();
     this.clearObserved();
     if (this.gesture) this.abort();
     else this.consuming = false;
+  }
+
+  /**
+   * Olvida los punteros de un solo tipo. Dedo y lápiz tienen cada uno su
+   * contacto primario: que llegue el del lápiz no dice nada de los dedos, que
+   * pueden seguir apoyados de verdad.
+   */
+  dropPointers(type) {
+    for (const [id, t] of [...this.pointers]) {
+      if (t !== type) continue;
+      this.pointers.delete(id);
+      this.touchStarts.delete(id);
+      this.clearFingerLongPress(id);
+      this.observed.delete(id);
+      if (this.holdSelectPointer === id) this.endHoldSelect();
+      if (this.modifier && this.modifier.pointerId === id) this.releaseModifier();
+      if (this.gesture && this.gesture.pointerId === id) this.abort();
+    }
+    if (type === 'touch') this.multi = null;
+  }
+
+  /**
+   * UN DEDO APOYADO ES EL SHIFT DEL LÁPIZ.
+   *
+   * En una tablet no hay teclado: mientras un dedo —uno solo— sigue en la
+   * pantalla, cada toque o lazo del lápiz SUMA a la selección, y al levantarlo
+   * se vuelve a elegir de a uno. Desde que el lápiz baja, ese dedo deja de ser
+   * un gesto propio: ni lazo, ni menú, ni selección al soltarlo.
+   *
+   * No cuenta un contacto ancho, que es la palma, ni uno que llegó a la vez
+   * que el lápiz: el dedo se apoya antes, a propósito.
+   *
+   * @returns {boolean} si el lápiz que acaba de bajar suma
+   */
+  holdFinger() {
+    if (this.modifier) return true;
+    const dedos = [...this.pointers].filter(([, t]) => t === 'touch');
+    if (dedos.length !== 1) return false;
+    const [pointerId] = dedos[0];
+    const s = this.touchStarts.get(pointerId);
+    if (!s || s.wide || performance.now() - s.t < MODIFIER_LEAD_MS) return false;
+    const obs = this.observed.get(pointerId);
+    // Un dedo que ya venía desplazando el mapa está navegando.
+    if (obs && obs.moved) return false;
+    if (obs) {
+      obs.solo = false;
+      this.clearFingerLongPress(pointerId);
+      if (this.holdSelectPointer === pointerId) this.endHoldSelect();
+    }
+    // Si su `touchstart` no le llegó a MapLibre, el resto tampoco debe.
+    const swallow = !!(this.gesture && this.gesture.pointerId === pointerId);
+    this.modifier = { pointerId, swallow };
+    if (this.cb.onAddingToSelection) this.cb.onAddingToSelection(true);
+    return true;
+  }
+
+  releaseModifier() {
+    if (!this.modifier) return;
+    this.modifier = null;
+    if (this.cb.onAddingToSelection) this.cb.onAddingToSelection(false);
+  }
+
+  /**
+   * `touches` es la lista de lo que el sistema dice que está en la pantalla. Si
+   * no queda ningún dedo y aquí creemos que sí, su `pointerup` se perdió; sin
+   * esto, un dedo fantasma dejaría el lápiz sumando para siempre.
+   */
+  reconcileTouches(e) {
+    if (!e.touches || this.touchCount() === 0) return;
+    if ([...e.touches].some((t) => t.touchType !== 'stylus')) return;
+    this.dropPointers('touch');
+    if (this.gesture) this.gesture.additive = false;
   }
 
   toLocal(e) {
@@ -505,7 +587,8 @@ export class DrawController {
   }
 
   swallow(e) {
-    if (this.consuming) {
+    if (e.type === 'touchstart' || e.type === 'touchend') this.reconcileTouches(e);
+    if (this.consuming || (this.modifier && this.modifier.swallow)) {
       e.stopPropagation();
       if (e.cancelable) e.preventDefault();
       return;
@@ -569,11 +652,11 @@ export class DrawController {
     if (this.onControl(e)) return;
     /*
      * `isPrimary` es el PRIMER contacto de su tipo: si llega uno y todavía
-     * creemos tener dedos en la pantalla, lo que tenemos es basura de un gesto
+     * creemos tener otro DEL MISMO TIPO en la pantalla, es basura de un gesto
      * cuyo `pointerup` no llegó. Se limpia aquí, que es el único momento en que
      * se puede afirmar sin riesgo, y no contando punteros al soltar.
      */
-    if (e.isPrimary && this.pointers.size > 0) this.resetPointers();
+    if (e.isPrimary) this.dropPointers(e.pointerType);
 
     this.pointers.set(e.pointerId, e.pointerType);
     if (e.pointerType === 'pen') this.penSeen = true;
@@ -631,11 +714,26 @@ export class DrawController {
     // Los toques con dos o tres dedos se vigilan siempre, incluso en modo
     // navegación: son los atajos de deshacer y rehacer.
     if (e.pointerType === 'touch') {
-      this.touchStarts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.touchStarts.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        t: performance.now(),
+        wide: Math.max(e.width || 0, e.height || 0) > PALM_PX,
+      });
       if (touches >= 2) {
         if (!this.multi) this.multi = { max: 0, t0: performance.now(), moved: false };
         this.multi.max = Math.max(this.multi.max, touches);
       }
+    }
+
+    /*
+     * La palma que se apoya mientras el lápiz selecciona o mueve un nodo no le
+     * quita el gesto. Dibujando no hace falta: ahí el dedo no consume nada, y
+     * su toque sigue cerrando el elemento.
+     */
+    const g = this.gesture;
+    if (e.pointerType === 'touch' && g && g.dragging && this.pointers.get(g.pointerId) === 'pen') {
+      return;
     }
 
     // Segundo DEDO en pantalla => es un gesto de navegación, no un trazo.
@@ -645,7 +743,10 @@ export class DrawController {
     // en la pantalla pareciera un gesto a dos manos y se descartara: ni
     // seleccionaba, ni cerraba el elemento, ni abría el menú. Era el motivo
     // principal de que el dedo "no hiciera nada" justo cuando más falta hace.
-    if (touches > 1) {
+    //
+    // Y solo si el que llega es un dedo: el lápiz manda sobre la palma, que a
+    // menudo son dos o tres contactos.
+    if (e.pointerType === 'touch' && touches > 1) {
       this.clearObserved();
       // `isDrawing()` no basta: el lazo de Elegir es un gesto en curso que no
       // es dibujo, y sin abortarlo la goma se quedaba pintada en pantalla
@@ -671,6 +772,9 @@ export class DrawController {
      * `moved: false` y ahí se resuelve como selección de siempre.
      */
     const lasso = !drawing && !!(this.cb.lassoMode && this.cb.lassoMode());
+    const additive = !drawing && e.pointerType === 'pen' && touches === 1 && this.holdFinger();
+    // El lápiz manda: lo que estuviera haciendo un dedo se deja a medias.
+    if (e.pointerType === 'pen' && this.gesture) this.abort();
 
     // Elegir y Nodos no dibujan: arrastran. Ahí el dedo tiene que funcionar
     // aunque haya un Pencil en la mesa, porque seleccionar o agarrar una
@@ -712,11 +816,12 @@ export class DrawController {
           y: q[1],
           t: performance.now(),
           moved: false,
-          // Un solo dedo: el lápiz apoyado al lado no invalida el toque. Y el
-          // lápiz, a su vez, solo cuenta si no hay ningún dedo en la pantalla,
-          // porque entonces lo que hay es un gesto de cámara.
-          solo: e.pointerType === 'touch' ? touches === 1 : touches === 0,
+          // Un solo dedo: el lápiz apoyado al lado no invalida el toque. Y al
+          // lápiz tampoco lo invalida una palma o un dedo apoyado; con dos
+          // dedos, que es un gesto de cámara, no se llega aquí.
+          solo: e.pointerType === 'pen' || touches === 1,
           longPressed: false,
+          additive,
         };
         this.observed.set(e.pointerId, obs);
         this.armFingerLongPress(e.pointerId, obs);
@@ -738,6 +843,7 @@ export class DrawController {
       moved: false,
       freehand: false,
       points: [p],
+      additive,
     };
     this.consuming = true;
     try {
@@ -763,7 +869,13 @@ export class DrawController {
           const g = this.gesture;
           if (!g || g.moved || !g.dragging) return;
           g.longPressed = true;
-          this.cb.onLongPress(p);
+          /*
+           * En Elegir, con un lápiz en uso, el dedo que se queda apoyado puede
+           * estar esperándolo para sumar a la selección: su menú se abre al
+           * levantarlo, si el lápiz no llegó.
+           */
+          if (lasso && e.pointerType === 'touch' && this.penSeen) g.menuOnLift = true;
+          else this.cb.onLongPress(p);
         }, LONG_PRESS_HOLD_MS);
       }
       return;
@@ -919,6 +1031,17 @@ export class DrawController {
     this.pointers.delete(e.pointerId);
     this.touchStarts.delete(e.pointerId);
     this.clearPrimaryHold();
+    if (this.modifier && this.modifier.pointerId === e.pointerId) {
+      // El `touchend` llega detrás y tampoco es del mapa.
+      const tragar = this.modifier.swallow && !this.gesture;
+      this.releaseModifier();
+      if (tragar) {
+        this.consuming = true;
+        setTimeout(() => {
+          if (!this.gesture) this.consuming = false;
+        }, 0);
+      }
+    }
 
     /*
      * Botón secundario: AQUÍ se decide, y no en `contextmenu` (ver allí).
@@ -1001,7 +1124,7 @@ export class DrawController {
     // El `touchend`/`mouseup` equivalente llega después de este handler;
     // soltamos la bandera en el siguiente tick para tragárnoslo también.
     setTimeout(() => {
-      this.consuming = false;
+      if (!this.gesture) this.consuming = false;
     }, 0);
 
     // Mover la vista no dibuja: ni vértice, ni doble toque, ni cierre.
@@ -1026,8 +1149,10 @@ export class DrawController {
         // escritorio, y apuntar con la tolerancia del dedo o la del ratón:
         // aquí es donde todavía se tiene el evento.
         shiftKey: !!e.shiftKey,
+        additive: !!g.additive,
         pointerType: e.pointerType,
       });
+      if (g.menuOnLift && !g.moved) this.cb.onLongPress([g.startX, g.startY]);
       return;
     }
 
@@ -1093,7 +1218,7 @@ export class DrawController {
     } else {
       this.lastFingerTap = null;
     }
-    this.cb.onFingerTap([obs.x, obs.y]);
+    this.cb.onFingerTap([obs.x, obs.y], !!obs.additive);
   }
 
   /** Dos toques seguidos con el mismo número de dedos disparan la acción. */
@@ -1110,6 +1235,7 @@ export class DrawController {
 
   onPointerCancel(e) {
     this.pointers.delete(e.pointerId);
+    if (this.modifier && this.modifier.pointerId === e.pointerId) this.releaseModifier();
     this.clearPrimaryHold();
     if (this.secondary && this.secondary.pointerId === e.pointerId) this.secondary = null;
     const o = this.observed.get(e.pointerId);

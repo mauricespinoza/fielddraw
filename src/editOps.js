@@ -18,9 +18,10 @@ import { isMultipart } from './layerEdit.js';
  */
 
 /**
- * Cortar, restar, redibujar y unir trabajan con geometrías simples. En el
- * dibujo todas lo son; en una capa de GeoPackage un elemento puede tener
- * varias partes, y elegir por la persona cuál se toca saldría mal.
+ * Cortar, restar y unir trabajan con geometrías simples. En el dibujo todas lo
+ * son; en una capa de GeoPackage un elemento puede tener varias partes, y
+ * elegir por la persona cuál se toca saldría mal. Redibujar no lo necesita: la
+ * parte la dice la propia línea, que es la que la cruza.
  */
 function requireSingleParts(list) {
   if (list.some((f) => isMultipart(f.geometry))) {
@@ -175,6 +176,8 @@ export async function applyHole(hole) {
  *
  * Es síncrono: no usa JSTS, así que no hay nada que descargar ni esperar.
  *
+ * @param {{coords: Array, tolerance?: number}} linea `tolerance`: ver
+ *   `reshapeGeometry`
  * @returns {{redibujados: number, intactos: number}}
  */
 export function applyReshape(linea) {
@@ -188,12 +191,11 @@ export function applyReshape(linea) {
     );
   }
 
-  requireSingleParts(store.selectedFeatures());
   const ids = new Set(st.selection);
   let redibujados = 0;
   const features = store.workingFeatures().map((f) => {
     if (!ids.has(f.properties.id)) return f;
-    const geometry = reshapeGeometry(f.geometry, linea.coords);
+    const geometry = reshapeGeometry(f.geometry, linea.coords, linea.tolerance);
     if (!geometry) return f;
     redibujados++;
     return { ...f, geometry };

@@ -151,12 +151,21 @@ const dibujo = store.getState().features;
   ok('cortar deja dos piezas', c.length === 4, String(c.length));
   ok('una sigue siendo la fila 2 y la otra es copia suya', c.filter((f) => f.id === 2).length === 1 && c.some((f) => f.isNew && f.from === 2 && f.properties.fid === null));
 
-  // Multiparte: se avisa y se separa.
+  // Multiparte: se redibuja la parte cruzada, y se puede separar.
   const multi = store.workingFeatures().find((f) => f.geometry.type === 'MultiPolygon');
   store.setSelection([multi.properties.id]);
-  let aviso = '';
-  try { applyReshape({ coords: [[0, 0], [1, 1]] }); } catch (e) { aviso = e.message; }
-  ok('reshape sobre multiparte avisa', /several parts/.test(aviso));
+  {
+    const g = store.selectedFeatures()[0].geometry;
+    const xs = g.coordinates[0][0].map((c) => c[0]);
+    const ys = g.coordinates[0][0].map((c) => c[1]);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const x = x0 + (x1 - x0) * 0.8;
+    const r = applyReshape({ coords: [[x, y0 - 1], [x, y1 + 1]] });
+    const despues = store.selectedFeatures()[0].geometry;
+    ok('reshape sobre multiparte redibuja la parte cruzada', r.redibujados === 1 && despues.type === 'MultiPolygon' && despues.coordinates[0] !== g.coordinates[0]);
+    store.undo();
+    store.setSelection([store.getState().editFeatures.find((f) => f.geometry === g).properties.id]);
+  }
   ok('separar partes', store.explodeSelected() === 2 && capa('unidades').geojson.features.length === 5);
 
   // Dibujar uno nuevo.
