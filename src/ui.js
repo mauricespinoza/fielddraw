@@ -4240,18 +4240,40 @@ async function openGeoTiffAsking(file, id) {
 let editBusy = false;
 
 /**
+ * Cuántos grados de latitud son unos píxeles en el centro de la vista: a qué
+ * distancia del contorno un extremo del trazo se toma por apoyado en él.
+ */
+function pixelsToDegrees(px) {
+  if (!mapBridge) return 0;
+  const { map } = mapBridge;
+  const lat = map.getCenter().lat * (Math.PI / 180);
+  return (px * 360 * Math.cos(lat)) / (512 * 2 ** map.getZoom());
+}
+
+const RESHAPE_TOUCH_PX = 14;
+
+/**
  * Aplica la línea de reshape. Síncrono: la geometría es propia y no hay que
  * cargar JSTS.
+ *
+ * Si funcionó se vuelve a Elegir, con lo redibujado todavía marcado. Quedarse
+ * en Reshape hacía que el siguiente toque —casi siempre, para elegir otro
+ * polígono— empezara otra línea sin decirlo, y parecía que la app había dejado
+ * de seleccionar. Si no funcionó se sigue en Reshape, para repetir el trazo.
  */
 function runReshape(linea) {
   try {
-    const { redibujados, intactos } = applyReshape(linea);
+    const { redibujados, intactos } = applyReshape({
+      ...linea,
+      tolerance: pixelsToDegrees(RESHAPE_TOUCH_PX),
+    });
     if (redibujados === 0) {
       showBanner(
-        'The line did not cross the outline twice, so nothing was reshaped. Draw it so it enters and leaves the feature.',
+        'Nothing was reshaped: the line has to start and end on the outline, or cross it twice. Draw it again, or go back to Select to choose another feature.',
         'warn',
       );
     } else {
+      if (store.getState().tool === 'reshape') store.setTool('select');
       showBanner(
         `${redibujados} feature(s) reshaped${intactos ? `; ${intactos} left alone (the line did not cross them)` : ''}.`,
         'info',
@@ -8348,8 +8370,10 @@ function renderStatus() {
     // El arrastre es el lazo, no el desplazamiento: decirlo al revés mandaba a
     // la gente a buscar una herramienta de selección múltiple que ya tenía.
     const gesto = s.selectMode === 'rect' ? 'drag a rectangle' : 'draw a lasso';
-    $('status-text').textContent = s.selection.length
-      ? `${s.selection.length} selected · ${gesto} or Shift+click to add · right-click opens the menu`
+    $('status-text').textContent = s.addingToSelection
+      ? `Adding to the selection · ${s.selection.length} selected · lift your finger to finish`
+      : s.selection.length
+      ? `${s.selection.length} selected · ${gesto} or hold a finger (or Shift) and tap to add · right-click opens the menu`
       : `Tap a feature to select it · ${gesto} around several · touching them is enough`;
   } else if (s.tool === 'vertices') {
     const base =
@@ -8383,10 +8407,10 @@ function renderStatus() {
           : 'Draw the area to remove · it comes out of the polygon it falls inside';
   } else if (s.tool === 'reshape') {
     $('status-text').textContent = !s.selection.length
-      ? 'Select the feature to reshape first (Select tool), then come back'
+      ? 'Tap the feature to reshape, then draw the new stretch of its outline'
       : n > 0
-        ? `Reshape line with ${n} vertices · close it to redraw that stretch`
-        : `Draw a line that enters and leaves the ${s.selection.length} selected feature(s)`;
+        ? `Reshape line with ${n} vertices · double tap or Done to redraw that stretch`
+        : `Drag the new outline across the ${s.selection.length} selected feature(s) · lift to apply it`;
   } else if (s.tool === 'cut') {
     if (s.cutSource === 'feature') {
       $('status-text').textContent = s.selection.length
@@ -9071,6 +9095,7 @@ export function initUI() {
       store.changed('imported') ||
       store.changed('layerEdit') ||
       store.changed('selection') ||
+      store.changed('addingToSelection') ||
       store.changed('snapEnabled') ||
       store.changed('traceEnabled') ||
       store.changed('topoEdit') ||

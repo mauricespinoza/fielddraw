@@ -232,6 +232,8 @@ let state = {
   rasterAdjust: {},
   /** Ids de elementos seleccionados, para cortar y unir. */
   selection: [],
+  /** Un dedo apoyado hace que el lápiz SUME a la selección; ver drawController. */
+  addingToSelection: false,
   /** Línea de corte recién terminada, a la espera de que se aplique. */
   pendingCut: null,
   /** Línea de reshape recién terminada, a la espera de que se aplique. */
@@ -1268,6 +1270,8 @@ export function toggleSelection(id) {
     : sinCerrados([...state.selection, id]);
   set({ selection, ...extendPatch(selection) });
 }
+
+export const setAddingToSelection = (addingToSelection) => set({ addingToSelection });
 
 export function clearSelection() {
   set({ selection: [], extendFrom: null });

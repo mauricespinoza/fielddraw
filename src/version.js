@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.9.0';
+export const APP_VERSION = '1.10.0';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,15 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.10.0',
+    highlights: [
+      'Select several features with the Pencil: keep one finger on the screen and each tap or lasso of the Pencil adds to the selection, until you lift the finger. On a computer, hold Shift and click.',
+      'Reshape now works in one stroke: drag the new outline and it is applied when you lift, with or without pausing first. The line can start and end on the outline itself, and features with several parts or holes work too.',
+      'After a Reshape you are back in Select, so the next tap selects. Before, the tool stayed on and every tap added a point to a new line, which looked as if selecting had stopped working.',
+      'Resting your palm while you tap with the Pencil no longer cancels the selection.',
+    ],
+  },
   {
     version: '1.9.0',
     highlights: [
