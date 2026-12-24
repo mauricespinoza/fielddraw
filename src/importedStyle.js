@@ -248,7 +248,7 @@ function vertexPoints(features, mode) {
 /**
  * @param {{id: string, sourceId: string, kind: 'point'|'line'|'polygon',
  *          style: object|null, lat?: number, geojson?: object}} args
- * @returns {{layers: object[], ids: string[], sources: {id: string, data: object}[]}}
+ * @returns {{layers: object[], ids: string[], sources: {id: string, data: object, build: (geojson: object) => object}[]}}
  */
 export function buildImportedLayers({ id, sourceId, kind, style: rawStyle, lat = 0, geojson = null }) {
   const style = normalizeStyle(rawStyle, kind);
@@ -386,7 +386,8 @@ export function buildImportedLayers({ id, sourceId, kind, style: rawStyle, lat =
         });
       } else if (geojson) {
         const srcId = `${sourceId}-v${n}`;
-        sources.push({ id: srcId, data: vertexPoints(geojson.features || [], first.placement) });
+        const build = (fc) => vertexPoints(fc.features || [], first.placement);
+        sources.push({ id: srcId, data: build(geojson), build });
         layers.push({
           id: lid('vmarkers'),
           type: 'symbol',

@@ -166,7 +166,7 @@ const basemapLayerId = (id) => `bm-${id}`;
 
 /** id lógico -> ids de las capas MapLibre que lo representan. */
 const importedLayerIds = new Map();
-/** id lógico -> fuentes auxiliares (marcadores en vértices). */
+/** id lógico -> fuentes auxiliares (marcadores en vértices): `{id, build(geojson)}`. */
 const importedExtraSources = new Map();
 /** id lógico -> objeto de estilo con el que se construyó (para rehacerla si cambia). */
 const importedStyleSeen = new Map();
@@ -192,6 +192,10 @@ function latitudeOf(fc) {
   }
   return n ? Math.max(-85, Math.min(85, sum / n)) : 0;
 }
+/** id lógico -> el GeoJSON que tiene ahora su fuente, para saber si cambió. */
+const importedSent = new Map();
+/** Capas construidas vacías: sin latitud para pasar metros y escalas a píxeles. */
+const importedEmpty = new Set();
 const tileLayerIds = new Map();
 
 function mlIdsFor(layer) {
@@ -1461,7 +1465,7 @@ export function createMapView({
      * uno u otro se elige el sentido.
      */
     if (!d && st.extendFrom) {
-      const src2 = st.features.find((f) => f.properties.id === st.extendFrom);
+      const src2 = store.workingFeatures().find((f) => f.properties.id === st.extendFrom);
       const coords = src2 && src2.geometry.type === 'LineString' ? src2.geometry.coordinates : null;
       if (coords && coords.length >= 2) {
         src.setData({
@@ -1934,20 +1938,35 @@ export function createMapView({
       // Se rehace también la capa cuyo estilo cambió (un proyecto de QGIS
       // aplicado después de importar el GeoPackage).
       const actual = list.find((l) => l.id === id);
-      if (present.has(id) && importedStyleSeen.get(id) === (actual && actual.style)) continue;
+      // Y la que entró vacía, al recibir su primer elemento.
+      const estrena = importedEmpty.has(id) && actual && actual.geojson.features.length > 0;
+      if (present.has(id) && !estrena && importedStyleSeen.get(id) === (actual && actual.style)) continue;
       for (const lid of ids) if (map.getLayer(lid)) map.removeLayer(lid);
-      for (const sid of importedExtraSources.get(id) || []) if (map.getSource(sid)) map.removeSource(sid);
+      for (const { id: sid } of importedExtraSources.get(id) || []) if (map.getSource(sid)) map.removeSource(sid);
       if (map.getSource(`src-${id}`)) map.removeSource(`src-${id}`);
       importedLayerIds.delete(id);
       importedExtraSources.delete(id);
       importedStyleSeen.delete(id);
+      importedEmpty.delete(id);
       if (present.has(id)) restyled.add(id);
+      importedSent.delete(id);
     }
 
     let added = null;
     let restoredNow = false;
     for (const l of list) {
-      if (importedLayerIds.has(l.id)) continue;
+      if (importedLayerIds.has(l.id)) {
+        // Ya está en el mapa: si se editó, solo cambian sus datos. El estilo y
+        // las capas de MapLibre siguen siendo los mismos.
+        if (importedSent.get(l.id) !== l.geojson) {
+          map.getSource(`src-${l.id}`).setData(l.geojson);
+          importedSent.set(l.id, l.geojson);
+          // Los marcadores en vértices viven en fuentes propias, hechas a partir
+          // de estos datos: sin rehacerlas, los dientes se quedan donde estaban.
+          for (const src of importedExtraSources.get(l.id) || []) map.getSource(src.id).setData(src.build(l.geojson));
+        }
+        continue;
+      }
       installQgisImages(map);
       /*
        * `generateId` numera las features por su posición en el array. Es lo
@@ -1957,6 +1976,7 @@ export function createMapView({
        * que no se puede depender de sus atributos para esto.
        */
       map.addSource(`src-${l.id}`, { type: 'geojson', data: l.geojson, generateId: true });
+      importedSent.set(l.id, l.geojson);
       let built;
       try {
         built = buildImportedLayers({
@@ -1985,7 +2005,8 @@ export function createMapView({
         }
       }
       importedLayerIds.set(l.id, okIds);
-      importedExtraSources.set(l.id, built.sources.map((s) => s.id));
+      importedExtraSources.set(l.id, built.sources.map(({ id, build }) => ({ id, build })));
+      if (!l.geojson.features.length) importedEmpty.add(l.id);
       importedStyleSeen.set(l.id, l.style);
       if (restyled.has(l.id)) restyled.delete(l.id);
       else if (store.isRestoredImported(l.id)) restoredNow = true;
@@ -2446,8 +2467,14 @@ export function createMapView({
 
     for (const l of st.imported) {
       const entry = st.layers.find((x) => x.id === l.id);
-      if (entry && !entry.visible) continue;
-      for (const f of l.geojson.features) if (f.geometry) push(f.geometry);
+      if (entry && !store.layerEffectiveVisible(entry)) continue;
+      // La que se está editando se lee de su lista de trabajo, que es la que
+      // sabe qué elemento se está arrastrando.
+      const propia = st.layerEdit && st.layerEdit.id === l.id;
+      for (const f of propia ? st.editFeatures : l.geojson.features) {
+        if (propia && skip && skip.has(f.properties.id)) continue;
+        if (f.geometry) push(f.geometry);
+      }
     }
 
     // El elemento en curso también es snapeable, para poder cerrar un polígono
@@ -2749,12 +2776,65 @@ export function createMapView({
 
   const projectLngLat = (c) => map.project(c);
 
+  /** Caja en lng/lat de cada geometría; se calcula una vez por geometría. */
+  const cajas = new WeakMap();
+  const cajaDe = (geometry) => {
+    let b = cajas.get(geometry);
+    if (!b) {
+      const pts = [];
+      const visitar = (c) => {
+        if (typeof c[0] === 'number') pts.push(c);
+        else for (const x of c) visitar(x);
+      };
+      visitar(geometry.coordinates);
+      b = bboxOf(pts);
+      cajas.set(geometry, b);
+    }
+    return b;
+  };
+
+  /**
+   * Los elementos que caen en la vista. Un GeoPackage trae decenas de miles y
+   * proyectar cada vértice en cada toque congelaría la app; además el tope de
+   * manijas se gastaría en las que están fuera de la pantalla.
+   */
+  function inView(features) {
+    const b = map.getBounds();
+    const vista = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+    return features.filter((f) => f.geometry && bboxIntersects(cajaDe(f.geometry), vista));
+  }
+
+  /** Entre qué se elige con un toque o un lazo. */
+  function pickable() {
+    return store.getState().layerEdit ? inView(store.pickableFeatures()) : store.visibleFeatures();
+  }
+
+  /**
+   * Con una capa de GeoPackage abierta, resalta lo elegido —o lo que se está
+   * arrastrando, que la capa no enseña hasta soltarlo—. El dibujo tiene su
+   * propio halo; esto usa el de los elementos ajenos.
+   */
+  function syncLayerEditHighlight() {
+    if (!ready) return;
+    const src = map.getSource(PICK_SOURCE);
+    if (!src) return;
+    const st = store.getState();
+    const ids = new Set(st.selection);
+    if (drag) for (const t of drag.targets) ids.add(t.featureId);
+    const features = (st.editFeatures || [])
+      .filter((f) => ids.has(f.properties.id))
+      .map((f) => ({ type: 'Feature', properties: {}, geometry: f.geometry }));
+    src.setData({ type: 'FeatureCollection', features });
+  }
+
   /**
    * Con selección se editan solo esos elementos; sin ella, todo el dibujo que
    * se ve y que no está bajo un candado cerrado de StraboSpot.
    */
   function editableFeatures() {
     const st = store.getState();
+    // En una capa de puntos el punto SÍ se mueve: es su única geometría.
+    if (st.layerEdit) return inView(st.selection.length ? store.selectedFeatures() : st.editFeatures);
     let base = st.selection.length ? store.selectedFeatures() : store.unlockedFeatures();
     const visibles = new Set(store.visibleFeatures().map((f) => f.properties.id));
     base = base.filter((f) => visibles.has(f.properties.id));
@@ -2810,19 +2890,20 @@ export function createMapView({
 
   /** Inserta un vértice y lo deja agarrado, para poder colocarlo de una vez. */
   function insertAndDrag(target, lngLat) {
-    const inserted = insertVertex(store.getState().features, target, lngLat);
+    const antes = store.workingFeatures();
+    const inserted = insertVertex(antes, target, lngLat);
     drag = {
       targets: [{ featureId: target.featureId, ring: target.ring, index: target.index }],
       base: inserted,
       // El historial guarda el estado ANTERIOR a la inserción.
-      history: store.getState().features,
+      history: antes,
       inserted: true,
       // Dónde está el vértice ahora mismo: es la semilla del arrastre en 3D.
       // Ver `moveVertexDrag`.
       at: lngLat,
     };
     snapExclude = new Set([target.featureId]);
-    store.setFeatures(inserted);
+    store.setFeatures(inserted, { live: true });
     collectSnapSources();
   }
 
@@ -2856,8 +2937,8 @@ export function createMapView({
       snapExclude = new Set(group.map((h) => h.featureId));
       drag = {
         targets: targetsFor(handle),
-        base: st.features,
-        history: st.features,
+        base: store.workingFeatures(),
+        history: store.workingFeatures(),
         at: handle.lngLat,
       };
       collectSnapSources();
@@ -2886,13 +2967,13 @@ export function createMapView({
     showSnapMarker(snap);
     const lngLat = toLngLat(snap ? snap.point : screen, drag.at);
     drag.at = lngLat;
-    store.setFeatures(moveVertices(drag.base, drag.targets, lngLat));
+    store.setFeatures(moveVertices(drag.base, drag.targets, lngLat), { live: true });
   }
 
   /* ---------- selección ---------- */
 
   function pickAt(screen, tolerance = 16) {
-    return pickFeature(store.visibleFeatures(), screen, projectLngLat, tolerance);
+    return pickFeature(pickable(), screen, projectLngLat, tolerance);
   }
 
   /**
@@ -3010,7 +3091,7 @@ export function createMapView({
       return;
     }
 
-    const ids = featuresInRegion(store.visibleFeatures(), l.region, projectLngLat);
+    const ids = featuresInRegion(pickable(), l.region, projectLngLat);
     if (additive) {
       const ya = new Set(store.getState().selection);
       for (const id of ids) ya.add(id);
@@ -3041,7 +3122,7 @@ export function createMapView({
       return true;
     }
 
-    const spot = onStraboFeatureTap && straboHitAt(screen, tolerance);
+    const spot = onStraboFeatureTap && !store.getState().layerEdit && straboHitAt(screen, tolerance);
     if (spot) {
       onStraboFeatureTap(spot, screen);
       return true;
@@ -3123,6 +3204,10 @@ export function createMapView({
   /** Marca en el mapa el elemento ajeno del que se están leyendo atributos. */
   function highlightForeign(geometry) {
     if (!ready) return;
+    if (store.getState().layerEdit) {
+      syncLayerEditHighlight();
+      return;
+    }
     const src = map.getSource(PICK_SOURCE);
     if (!src) return;
     src.setData(
@@ -3180,6 +3265,8 @@ export function createMapView({
       onOpenProps(screen);
       return;
     }
+    // Editando una capa, lo demás del mapa es fondo: no contesta.
+    if (store.getState().layerEdit) return;
 
     const spot =
       onStraboFeatureTap && (straboHitAt(screen) || straboHitAt(screen, MENU_PICK_PX));
@@ -3204,7 +3291,7 @@ export function createMapView({
       onEditMessage('Tap a vertex to delete it.', 'warn');
       return;
     }
-    const result = deleteVertices(store.getState().features, targetsFor(handle));
+    const result = deleteVertices(store.workingFeatures(), targetsFor(handle));
     if (result.borrados > 0) {
       store.pushHistory();
       store.setFeatures(result.features);
@@ -3226,7 +3313,11 @@ export function createMapView({
     // Mover o insertar un vértice pasa a ser deshacible: durante el arrastre
     // el estado cambia en cada frame, así que el snapshot se archiva aquí, ya
     // sabiendo si el gesto cambió algo.
-    if (active && (info.moved || active.inserted)) store.pushHistorySnapshot(active.history);
+    if (active && (info.moved || active.inserted)) {
+      store.pushHistorySnapshot(active.history);
+      // En una capa importada el arrastre solo movió la lista de trabajo.
+      if (store.getState().layerEdit) store.setFeatures(store.workingFeatures());
+    }
 
     const mode = store.getState().vertexMode;
 
@@ -3544,6 +3635,9 @@ export function createMapView({
     // eran dos toques y el segundo no llegaba.
     onDragCancel: () => {
       hideLasso();
+      // Un vértice a medio mover en una capa importada queda donde iba, y se
+      // guarda: si no, el mapa y la capa dirían cosas distintas.
+      if (drag && store.getState().layerEdit) endVertexDrag([0, 0], { moved: true });
       if (digitizeDrag) {
         digitizeDrag = null;
         refreshDigitizeGuide();
@@ -3666,7 +3760,7 @@ export function createMapView({
 
       // Cortar usando un elemento que ya existe: se toca y se usa como cuchilla.
       if (st.tool === 'cut' && st.cutSource === 'feature') {
-        const hit = pickFeature(store.visibleFeatures(), screen, projectLngLat, 16);
+        const hit = pickFeature(pickable(), screen, projectLngLat, 16);
         if (hit) store.requestCutByFeature(hit.properties.id);
         else onEditMessage('Tap the line or polygon you want to split with.', 'warn');
         return;
@@ -3936,6 +4030,13 @@ export function createMapView({
       syncGeology();
       syncUnitLabels();
     }
+    if (
+      store.changed('layerEdit') ||
+      store.changed('editFeatures') ||
+      (store.getState().layerEdit && store.changed('selection'))
+    ) {
+      syncLayerEditHighlight();
+    }
     // `extendFrom` también repinta el borrador: es lo que marca los extremos
     // de la línea que se va a continuar.
     if (store.changed('draft') || store.changed('extendFrom')) syncDraft();
@@ -3962,8 +4063,10 @@ export function createMapView({
     if (
       !drag &&
       (store.changed('features') ||
+        store.changed('editFeatures') ||
         store.changed('imported') ||
         store.changed('layers') ||
+        store.changed('layerGroups') ||
         store.changed('draft'))
     ) {
       collectSnapSources();
@@ -3971,7 +4074,10 @@ export function createMapView({
 
     if (
       !drag &&
-      (store.changed('tool') || store.changed('features') || store.changed('selection'))
+      (store.changed('tool') ||
+        store.changed('features') ||
+        store.changed('editFeatures') ||
+        store.changed('selection'))
     ) {
       rebuildHandles();
     }

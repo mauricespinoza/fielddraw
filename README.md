@@ -27,7 +27,7 @@ al código. Ver **Publicar y usar sin señal**.
 ## Pruebas
 
 ```bash
-for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff utm shell view sourceDiff compact backup installHint rasterAdjust qgis; do node test/$f.test.mjs; done
+for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt layerEdit thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust qgis qgisEdit; do node test/$f.test.mjs; done
 ```
 
 1453 comprobaciones sin dependencias: simplificación, simbología, estilo, store,
@@ -196,7 +196,7 @@ Las pesadas (JSTS, sql.js, PMTiles) se siguen pidiendo bajo demanda, ahora desde
 | Abrir la app, dibujar, editar, topología | ✅ |
 | Proyectos, GeoPackage, GeoJSON | ✅ (todo es local) |
 | Cortar y unir (JSTS), importar GPKG (sql.js) | ✅ |
-| Mapas offline PMTiles/MBTiles importados | ✅ |
+| Mapas offline PMTiles/MBTiles y GeoTIFF importados | ✅ |
 | Áreas descargadas con **Download this area** | ✅ garantizado, hasta que se borren |
 | Basemaps (Esri, OSM, OpenTopoMap) | ⚠️ solo lo ya visitado o descargado |
 | Curvas de nivel (DEM de AWS) | ⚠️ solo lo ya visitado o descargado |
@@ -2058,7 +2058,8 @@ sitios (`src/gpkg/qgisProject.js`):
 1. un `.qgz` / `.qgs` elegido **junto con** el `.gpkg` (selección múltiple en
    el mismo diálogo), o elegido después para aplicarlo a lo ya importado;
 2. un proyecto guardado **dentro** del GeoPackage (QGIS: Proyecto → Guardar
-   en → GeoPackage), en la tabla `qgis_projects`.
+   en → GeoPackage), en la tabla `qgis_projects` (QGIS escribe ahí el .qgz en
+   hexadecimal). Si ninguna de sus capas apunta a este archivo, se ignora.
 
 Con proyecto, las capas entran en el orden del panel de QGIS, con su nombre,
 su casilla y sus grupos (anidados), y con el estilo del proyecto si difiere
@@ -2232,7 +2233,7 @@ cuál de los dos botones se pulsa **es** la respuesta.
 
 | | Formatos |
 |---|---|
-| Dibujo y mapas | `.gpkg` · `.pmtiles` · `.mbtiles` |
+| Dibujo y mapas | `.gpkg` · `.pmtiles` · `.mbtiles` · `.tif` georreferenciado |
 | Modelo de elevación | `.pmtiles` · `.mbtiles`, con teselas **Terrain-RGB** |
 
 ### Qué formato de DEM conviene traer a terreno
@@ -2363,6 +2364,29 @@ sur), al revés que el esquema XYZ que pide MapLibre.
 Un `.mbtiles` vectorial no trae con qué simbolizarse, así que se pinta con un
 estilo genérico tipo inspector: una capa por geometría y color estable derivado
 del nombre de cada capa fuente.
+
+## Importar un `.tif` georreferenciado (GeoTIFF)
+
+Entra por **Import → Choose a file…** y se comporta como un mapa offline más:
+orden, opacidad, ajustes de imagen, sigue ahí al reabrir sin señal y viaja en
+el paquete `.fdproj.zip`.
+
+- **Se lee por partes.** `geotiffWorker.js` descomprime, en un Worker, solo los
+  bloques que toca cada tesela y los reproyecta píxel a píxel. Si el archivo no
+  trae pirámides y pasa de 6 Mpx, la primera vez se arma una vista reducida
+  (`derived`) que se guarda junto al archivo en IndexedDB.
+- **Sistemas**: UTM y geográficas en WGS84, SIRGAS / SIRGAS-Chile, PSAD56 y
+  SAD69 (también ETRS89, NAD83, NAD27 y WGS72), y Web Mercator. Si el archivo
+  tiene coordenadas pero no dice el sistema, se pregunta el código EPSG.
+- **Datum**: PSAD56 y SAD69 usan los parámetros EPSG de la franja de Chile
+  donde está el centro del mapa. La exactitud es la que declara EPSG: ±17 m en
+  PSAD56 y de ±4 a 7 m en SAD69.
+- **Compresiones**: ninguna, LZW, Deflate, PackBits, JPEG, LERC y CCITT (G3, G4).
+- **Lo que no**: un `.tif` con `.tfw` aparte (hay que exportarlo como GeoTIFF
+  desde QGIS) ni usarlo como origen de cotas: una banda de alturas se ve como
+  imagen en grises, nada más.
+
+`vendor/geotiff.js` es geotiff.js 2.1.3 (MIT); el LZW y el CCITT son propios.
 
 ## Edición de vértices y edición topológica
 
@@ -2794,12 +2818,51 @@ puede depender de sus atributos para esto.
 Una capa de GeoPackage entra como **referencia**: se ve, se consulta, no se
 toca. Eso está bien para un mapa de fondo, pero el trabajo real casi siempre es
 continuar un mapa que ya existe. El botón **✎** de cada capa importada, en el
-panel de Capas, la lleva **al dibujo**, y desde ahí funciona todo: nodos,
-cortar, unir, reshape, huecos, deshacer, y sale en el proyecto y en el
-GeoPackage junto al resto.
+panel de Capas, ofrece dos maneras:
 
-Es lo mismo que poner una capa en modo edición en QGIS, con una diferencia que
-conviene decir en voz alta: el dibujo tiene **una** simbología, así que al
+| | Edit the GeoPackage layer | Convert to FieldDraw |
+| --- | --- | --- |
+| Qué es la capa después | la misma capa, en su tabla | elementos del dibujo |
+| Estilo de QGIS | se conserva | se reemplaza por la simbología de FieldDraw |
+| Atributos | se editan sus propias columnas | se traducen a tipo, unidad y notas |
+| Sale en | **Save .gpkg**: el archivo original con los cambios | el proyecto y el GeoPackage de FieldDraw |
+
+#### En su formato
+
+Mientras dura la edición, las herramientas trabajan sobre esa capa y no sobre el
+dibujo: seleccionar, nodos, dibujar, cortar, unir, reshape, huecos, borrar y
+deshacer. El menú de propiedades (pulsación larga, o **Attributes** en la barra)
+muestra las columnas de la tabla, cada una con el control de su tipo. **Done**
+termina y cuenta como un solo paso de Deshacer; **Discard** la deja como estaba.
+La lógica es pura y vive en [`src/layerEdit.js`](src/layerEdit.js); la interfaz,
+en [`src/layerEditPanel.js`](src/layerEditPanel.js).
+
+Guardar **no reescribe la capa**: al importar se guarda el archivo original en
+IndexedDB, y [`src/gpkg/writeBack.js`](src/gpkg/writeBack.js) aplica sobre una
+copia suya un `UPDATE`, `INSERT` o `DELETE` por fila tocada. Así lo que
+FieldDraw no entiende (otras tablas, estilos, restricciones, disparadores) sale
+idéntico, y una fila intacta conserva sus coordenadas originales byte a byte en
+vez de ir a EPSG:4326 y volver. El índice espacial es lo delicado: sus
+disparadores usan el módulo `rtree`, que el sql.js de la app no trae, así que se
+apartan mientras se escribe y las tablas del índice se rehacen a mano
+([`src/gpkg/rtree.js`](src/gpkg/rtree.js)).
+
+Lo que conviene saber:
+
+- Un nodo nuevo o movido toma la **Z** del nodo original más cercano.
+- Un elemento **multiparte** admite mover nodos y editar atributos; para
+  cortarlo, unirlo o redibujarlo hay que usar antes *Separate parts*.
+- En **PSAD56 y SAD69** el WKT de QGIS no trae el cambio de datum, y sin él la
+  capa caía unos 500 m o 80 m corrida. [`src/gpkg/datum.js`](src/gpkg/datum.js)
+  pone los parámetros EPSG de la franja de latitud de la capa, los mismos al
+  importar y al guardar.
+- Si el original no está en el dispositivo (una capa importada antes de la
+  1.6.0), se guarda un `.gpkg` nuevo en EPSG:4326 y sin estilo, y se avisa.
+
+#### Convertida a FieldDraw
+
+La capa pasa **al dibujo**, y desde ahí funciona todo y sale en el proyecto y en
+el GeoPackage junto al resto. El precio conviene decirlo en voz alta: el dibujo tiene **una** simbología, así que al
 adoptar una capa se pierde su estilo QML. Deshacer la devuelve entera —capa,
 elementos y unidades—, y para eso el historial admite instantáneas anchas: la
 operación toca cuatro colecciones a la vez y deshacerla a medias dejaría el
@@ -2847,6 +2910,11 @@ marco ya rotado, así que el ornamento queda siempre al mismo lado de la falla
 sea cual sea su rumbo. Los iconos se generan en canvas ya coloreados, uno por
 tipo, en vez de usar SDF: un SDF real necesita un campo de distancias y una
 máscara alfa cruda se ve sucia al recolorearla.
+
+Con proyecto de QGIS puede haber **dos capas sobre la misma tabla**, cada una con
+su estilo: son los mismos elementos, así que lo que se edita en una cambia en la
+otra, y `Save .gpkg` escribe la tabla una sola vez. Editar una capa cuyo grupo
+está apagado enciende el grupo.
 
 ### Simbología editable
 
@@ -3611,6 +3679,7 @@ confiarle el único respaldo de una campaña.
 - ✅ Importación de GeoPackage respetando la simbología QGIS.
 - ✅ Snapping a vértice y segmento, y herramienta Follow trace.
 - ✅ MBTiles y PMTiles, raster y vectorial.
+- ✅ Importar GeoTIFF (`.tif`) como mapa de fondo, reproyectado al vuelo.
 - ✅ Selección por toque y por lazo —a mano alzada de fábrica, rectangular desde
   Ajustes—, que se lleva todo lo que roce; corte y unión con JSTS.
 - ✅ Edición de vértices con edición topológica.

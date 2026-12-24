@@ -115,13 +115,22 @@ import {
   saveOpenTopoKey,
   saveProjectName,
 } from './persistence.js';
+import {
+  flushLayerAttributes,
+  initLayerEdit,
+  openLayerAttributes,
+  openLayerEditMenu,
+} from './layerEditPanel.js';
+import { layerChanges } from './layerEdit.js';
 import { exportGeoPackage, importGeoPackage } from './gpkg/index.js';
 import { exportMapImage, pageSizeMm } from './mapExport.js';
+import { isGeoTiffName } from './geotiffTiles.js';
 import { MBTILES_WARN_BYTES, openTileFile, readTileBytes } from './tiles.js';
 import {
   forgetImportedFile,
   forgetImportedFilesByRole,
   listImportedFiles,
+  ROLE_GPKG,
   rememberImportedFile,
 } from './importedFiles.js';
 import {
@@ -869,8 +878,15 @@ function buildPalette() {
   // paletas —incluida una nota larga— y los 106 px de siempre los apretaría
   // sin remedio; con esta única marca, ningún otro `return` de la función se
   // olvida de quitarla al salir de la herramienta.
-  el.classList.toggle('palette-wide', s.tool === 'control-point');
+  el.classList.toggle('palette-wide', s.tool === 'control-point' && !s.layerEdit);
   el.classList.remove('palette-form');
+
+  // En una capa importada no hay tipos ni unidades de FieldDraw que elegir:
+  // solo queda el modo de los nodos.
+  if (s.layerEdit && s.tool !== 'vertices') {
+    el.classList.add('hidden');
+    return;
+  }
 
   // La herramienta de nodos no elige tipo, pero sí modo de edición.
   if (s.tool === 'vertices') {
@@ -1708,7 +1724,6 @@ function layerRow(layer) {
     wrap.title = carpeta.title;
     wrap.appendChild(carpeta);
     group = (l) => {
-      name.textContent = l.label;
       wrap.classList.toggle('active', !!l.groupId);
       if (document.activeElement !== carpeta) {
         const opts = [...carpeta.options].map((o) => o.value);
@@ -1725,10 +1740,18 @@ function layerRow(layer) {
     const editar = document.createElement('button');
     editar.className = 'icon-btn';
     editar.textContent = '✎';
-    editar.title = 'Move this layer into the drawing so every tool can edit it';
-    editar.setAttribute('aria-label', `Make ${layer.label} editable`);
-    editar.addEventListener('click', () => adoptLayerInto(layer));
+    editar.title = 'Edit this layer: in its own GeoPackage format, or converted to FieldDraw';
+    editar.setAttribute('aria-label', `Edit ${layer.label}`);
+    editar.addEventListener('click', () => openLayerEditMenu(layer.id));
     move.appendChild(editar);
+    sync = (l) => {
+      const s = store.getState();
+      const capa = s.imported.find((x) => x.id === l.id);
+      const abierta = !!s.layerEdit && s.layerEdit.id === l.id;
+      editar.classList.toggle('active', abierta);
+      if (abierta) name.textContent = `${l.label} · editing`;
+      else name.textContent = capa && layerChanges(capa).total ? `${l.label} · edited` : l.label;
+    };
   }
   if (layer.kind === 'imported' || layer.kind === 'tiles') {
     const del = document.createElement('button');
@@ -2413,6 +2436,13 @@ function pickFromList(f) {
 function renderSelectionPicker() {
   const panel = $('selection-picker');
   const s = store.getState();
+  if (s.layerEdit) {
+    // La lista describe elementos del dibujo; en una capa importada los
+    // atributos de varios se editan juntos en un solo recuadro.
+    pickerGroup = null;
+    panel.classList.add('hidden');
+    return;
+  }
   const sel = store.selectedFeatures();
   const existentes = new Set(s.features.map((f) => f.properties.id));
 
@@ -2622,6 +2652,11 @@ let lastPropsScreen = null;
 
 export function openPropsMenu(screen) {
   lastPropsScreen = screen;
+  // Una capa de GeoPackage tiene sus propias columnas, no las del dibujo.
+  if (store.getState().layerEdit) {
+    openLayerAttributes(screen);
+    return;
+  }
   const s = store.getState();
   const sel = store.selectedFeatures();
   if (sel.length === 0) return;
@@ -3123,6 +3158,7 @@ const POPOVERS = [
   'dem-notice',
   'gps-required-dialog',
   'project-dips-menu',
+  'layer-edit-menu',
 ];
 
 /**
@@ -3460,6 +3496,7 @@ function togglePanel(id) {
  * cualquier panel en una tablet.
  */
 export function closeOverlays() {
+  flushLayerAttributes();
   /*
    * La traza a medio decidir se va con su diálogo. Dejarla dibujada sin el
    * cuadro que pregunta qué es la convertiría en una línea punteada que no se
@@ -3517,10 +3554,9 @@ function simplifyGeometry(g) {
 /**
  * Lleva una capa importada al dibujo.
  *
- * Se pregunta antes porque no es reversible con un botón: la capa desaparece
- * como capa y su estilo QML se pierde: el dibujo tiene una sola simbología. Sí
- * es reversible con Deshacer, y eso se dice, que es lo que de verdad quita el
- * miedo a probarlo.
+ * Lo que cuesta —la capa desaparece como capa y pierde su estilo QML— lo dice
+ * el menú del ✎ (`layerEditPanel.js`) junto al botón que llega aquí, así que
+ * no se vuelve a preguntar. Se revierte con Deshacer.
  */
 function adoptLayerInto(layer) {
   const capa = store.getState().imported.find((l) => l.id === layer.id);
@@ -3529,15 +3565,6 @@ function adoptLayerInto(layer) {
     showBanner('That layer has no features to edit.');
     return;
   }
-  const seguir = confirm(
-    `Move "${layer.label}" (${n} feature(s)) into the drawing?\n\n` +
-      'Every tool will then work on it — vertices, split, merge, reshape, holes — and it ' +
-      'will travel in the project and the GeoPackage.\n\n' +
-      'It stops being a separate layer, and its QGIS style is replaced by the FieldDraw ' +
-      'symbology. Undo puts it back.',
-  );
-  if (!seguir) return;
-
   const r = store.adoptImported(layer.id);
   if (!r) return;
   if (r.features.length === 0) {
@@ -4117,9 +4144,23 @@ async function doOpenTiles(file) {
   setBusy(`Opening ${file.name}…`);
   try {
     const id = `tiles-${Date.now().toString(36)}`;
-    const descriptor = await openTileFile(file, id);
+    const descriptor = isGeoTiffName(file.name)
+      ? await openGeoTiffAsking(file, id)
+      : await openTileFile(file, id);
+    if (!descriptor) return;
     store.addTileSet(descriptor);
-    await rememberImported(id, 'tiles', file);
+    await rememberImported(id, 'tiles', file, descriptor.derived);
+    if (descriptor.protocol === 'geotiff') {
+      const [w, h] = descriptor.pixels;
+      showBanner(
+        `${descriptor.label}: ${w} × ${h} px, ${descriptor.crs}.` +
+          (descriptor.stretched
+            ? ' It holds one band of values (an elevation model?), shown here in greys; it is not used as the elevation source.'
+            : ''),
+        'info',
+      );
+      return;
+    }
     const kind = descriptor.tileKind === 'vector' ? 'vector' : 'raster';
     const zooms = `z${descriptor.minzoom}–${descriptor.maxzoom}`;
     const extra =
@@ -4131,6 +4172,32 @@ async function doOpenTiles(file) {
     showBanner(`Could not open the map: ${err.message}`);
   } finally {
     setBusy(null);
+  }
+}
+
+/**
+ * Abre un `.tif` y, si no declara su sistema de coordenadas, lo pregunta.
+ *
+ * @returns {Promise<object|null>} null si se canceló la pregunta
+ */
+async function openGeoTiffAsking(file, id) {
+  const onProgress = (f) => setBusy(`Preparing ${file.name}… ${Math.round(f * 100)}%`);
+  let epsg;
+  let aviso = '';
+  for (;;) {
+    try {
+      return await openTileFile(file, id, { epsg, onProgress });
+    } catch (err) {
+      if (err.code !== 'NO_CRS' && !(epsg && ['BAD_EPSG', 'UNKNOWN_CRS'].includes(err.code))) throw err;
+      if (epsg) aviso = `${err.message}.\n\n`;
+    }
+    const r = prompt(
+      `${aviso}${file.name} has coordinates but does not say in which system. Type its EPSG code:\n\n` +
+        '32719 / 32718 — WGS 84 UTM 19S / 18S\n24879 / 24878 — PSAD56 UTM 19S / 18S\n29189 / 29188 — SAD69 UTM 19S / 18S\n4326 — lat/long',
+      epsg ? String(epsg) : '32719',
+    );
+    if (r === null) return null;
+    epsg = Number(String(r).replace(/\D/g, '')) || -1;
   }
 }
 
@@ -4234,7 +4301,7 @@ async function runCut(cut) {
 /** Abre el desplegable del botón Topología, con el alcance ya calculado. */
 function openTopoMenu() {
   const s = store.getState();
-  const n = s.selection.length || s.features.length;
+  const n = s.selection.length || store.workingFeatures().length;
   $('topo-scope').textContent = s.selection.length
     ? `Will run on the ${s.selection.length} selected feature(s).`
     : `Nothing selected: will run on all ${n} feature(s).`;
@@ -4292,6 +4359,10 @@ const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(naviga
  */
 function pickTool(tool) {
   if (store.setTool(tool) === false) {
+    if (store.getState().layerEdit) {
+      showBanner(LAYER_TOOL_TITLE);
+      return;
+    }
     showBanner(
       'Not available while 3D terrain is on: on tilted ground the point you click is not the point on the map. Line and Polygon still work here. Press 3 to go back to plan view.',
     );
@@ -4385,7 +4456,7 @@ function shortcutActions() {
       if (!store.redo()) showBanner('Nothing left to redo.');
     },
     'select-all': () => {
-      const ids = store.getState().features.map((f) => f.properties.id);
+      const ids = store.workingFeatures().map((f) => f.properties.id);
       if (!ids.length) return;
       store.setTool('select');
       store.setSelection(ids);
@@ -6591,12 +6662,21 @@ async function doSaveProject() {
  */
 async function currentOfflineFiles() {
   const st = store.getState();
-  const abiertos = new Set([...st.tileSets.map((t) => t.id), ...(st.demSet ? [st.demSet.id] : [])]);
+  const abiertos = new Set([
+    ...st.tileSets.map((t) => t.id),
+    ...(st.demSet ? [st.demSet.id] : []),
+    // Los GeoPackage con capas editadas: sin ellos, el otro dispositivo no
+    // podría guardar los cambios sobre el archivo original.
+    ...st.imported.filter((l) => l.sourceKey && layerChanges(l).total).map((l) => l.sourceKey),
+  ]);
   if (!abiertos.size) return [];
   const records = await listImportedFiles();
   return records
     .filter((r) => abiertos.has(r.id) && r.file)
-    .map((r) => ({ role: r.role === 'dem' ? 'dem' : 'tiles', name: r.name || r.file.name, file: r.file }));
+    .map((r) => {
+      const f = { role: r.role === 'dem' ? 'dem' : 'tiles', name: r.name || r.file.name, file: r.file, epsg: r.derived && r.derived.epsg };
+      return r.role === ROLE_GPKG ? { ...f, role: ROLE_GPKG, id: r.id } : f;
+    });
 }
 
 /** ¿Hay algo que el `.json` deja fuera y el paquete sí lleva? */
@@ -6763,12 +6843,20 @@ async function openPackagedFiles(files) {
       continue;
     }
     setBusy(`Opening ${f.name}…`);
+    if (f.role === ROLE_GPKG) {
+      // No se abre: sus capas ya vinieron en el paquete, y lo citan por clave.
+      if (f.id) await rememberImported(f.id, ROLE_GPKG, f.file);
+      continue;
+    }
     try {
       const id = `${f.role === 'dem' ? 'dem' : 'tiles'}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-      const descriptor = await openTileFile(f.file, id);
+      const descriptor = await openTileFile(f.file, id, {
+        epsg: f.epsg,
+        onProgress: (p) => setBusy(`Preparing ${f.name}… ${Math.round(p * 100)}%`),
+      });
       if (f.role === 'dem') store.setDemSet(descriptor);
       else store.addTileSet(descriptor);
-      await rememberImported(id, f.role === 'dem' ? 'dem' : 'tiles', f.file);
+      await rememberImported(id, f.role === 'dem' ? 'dem' : 'tiles', f.file, descriptor.derived);
       hechos.push(f.name);
     } catch (err) {
       fallos.push(`${f.name}: ${err.message}`);
@@ -7201,6 +7289,13 @@ function renderImportMenu() {
  * calculados sobre el color de una imagen satelital.
  */
 async function doImportDem(file) {
+  if (isGeoTiffName(file.name)) {
+    showBanner(
+      'A GeoTIFF cannot be the elevation source yet: convert it to Terrain-RGB PMTiles. To see it as an image on the map, use Choose a file… above.',
+      'warn',
+    );
+    return;
+  }
   setBusy(`Opening ${file.name}…`);
   try {
     const id = `dem-${Date.now().toString(36)}`;
@@ -7259,12 +7354,12 @@ function demSamplerFor(descriptor) {
  * dice, en vez de dejar creer que quedó guardado: alguien que cuenta con su
  * mapa base cargado se entera en el cerro, no antes.
  */
-async function rememberImported(id, role, file) {
+async function rememberImported(id, role, file, derived) {
   try {
     // Del modelo de elevación hay uno solo: el anterior deja de servir en
     // cuanto se carga otro, y quedaría ocupando disco para siempre.
     if (role === 'dem') await forgetImportedFilesByRole('dem');
-    await rememberImportedFile({ id, role, file });
+    await rememberImportedFile({ id, role, file, derived });
   } catch (err) {
     showBanner(
       `${file.name} is open for this session, but could not be stored for the next one (${err.message}). You will have to import it again after a reload.`,
@@ -7667,7 +7762,7 @@ async function doDownloadArea() {
 export async function restoreImportedFiles() {
   let records;
   try {
-    records = await listImportedFiles();
+    records = (await listImportedFiles()).filter((r) => r.role !== ROLE_GPKG);
   } catch (err) {
     // Sin IndexedDB —modo privado, almacenamiento bloqueado— la app funciona
     // igual, solo que sin recordar nada. No es motivo para molestar a nadie.
@@ -7686,7 +7781,7 @@ export async function restoreImportedFiles() {
   const fallidos = [];
 
   const abrir = (rec) =>
-    openTileFile(rec.file, rec.id).then(
+    openTileFile(rec.file, rec.id, { derived: rec.derived }).then(
       (descriptor) => ({ descriptor }),
       (error) => ({ error }),
     );
@@ -7801,7 +7896,16 @@ async function doImportGeoPackage(file, projectFile = null) {
       showBanner(`The GeoPackage has no usable feature layers.${warnings.length ? ` ${compactWarnings(warnings)}` : ''}`);
       return;
     }
+    // El original se guarda aparte: es donde se escriben las ediciones.
+    const sourceKey = `gpkg-src-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+    for (const l of layers) Object.assign(l, { sourceKey, sourceFile: file.name });
     store.addImportedLayers(layers);
+    rememberImportedFile({ id: sourceKey, role: ROLE_GPKG, file }).catch((err) => {
+      showBanner(
+        `${file.name} is imported, but its original could not be stored on this device (${err.message}). If you edit its layers, they will be saved to a new file without the QGIS style.`,
+        'warn',
+      );
+    });
     const total = layers.reduce((n, l) => n + l.geojson.features.length, 0);
     const styled = layers.filter((l) => l.style).length;
     const apagadas = layers.filter((l) => l.visible === false).length;
@@ -7884,6 +7988,21 @@ const TOOL_GROUPS = {
   },
 };
 
+const LAYER_TOOL_TITLE =
+  'Not available for this layer. Press Done in the layer bar to go back to the drawing.';
+
+/** Botón de cada herramienta que una capa importada puede no admitir. */
+const LAYER_TOOL_BUTTONS = [
+  ['t-line', 'line'],
+  ['t-poly', 'polygon'],
+  ['t-hole', 'hole'],
+  ['t-cut', 'cut'],
+  ['t-reshape', 'reshape'],
+  ['t-profile', 'profile'],
+  ['t-measure', 'measure'],
+  ['t-cpoint', 'control-point'],
+];
+
 const TERRAIN_BLOCKED_TITLE =
   'Not available while 3D terrain is on: on tilted ground the point you touch is not the point on the map';
 
@@ -7942,11 +8061,15 @@ function renderToolbar() {
    * Línea y Polígono no están en la lista: esos dos sí se ofrecen, avisando
    * de que la precisión baja.
    */
-  for (const id of GEOMETRY_TOOL_BUTTONS) {
+  // Editando una capa importada, solo las herramientas de su geometría.
+  const deLaCapa = s.layerEdit ? store.layerEditTools() : null;
+  for (const [id, tool] of LAYER_TOOL_BUTTONS) {
     const btn = $(id);
-    const original = defaultTitle(id); // se captura siempre, no solo al restaurar
-    btn.disabled = s.terrain3d;
-    btn.title = s.terrain3d ? TERRAIN_BLOCKED_TITLE : original;
+    const original = defaultTitle(id);
+    const bloqueado = !!deLaCapa && !deLaCapa.has(tool);
+    const porRelieve = s.terrain3d && GEOMETRY_TOOL_BUTTONS.includes(id);
+    btn.disabled = bloqueado || porRelieve;
+    btn.title = bloqueado ? LAYER_TOOL_TITLE : porRelieve ? TERRAIN_BLOCKED_TITLE : original;
   }
 
   // Unir exige dos o más elementos del mismo tipo de geometría.
@@ -7955,7 +8078,7 @@ function renderToolbar() {
   $('t-merge').disabled = s.terrain3d || sel.length < 2 || kinds.size > 1;
 
   // La topología trabaja sobre la selección, o sobre todo si no hay ninguna.
-  const alcance = sel.length || s.features.length;
+  const alcance = sel.length || store.workingFeatures().length;
   $('t-topo').disabled = s.terrain3d || alcance < 2;
   $('t-topo').title = s.terrain3d
     ? TERRAIN_BLOCKED_TITLE
@@ -8015,7 +8138,8 @@ function renderToolbar() {
 function renderStatus() {
   const s = store.getState();
   const n = s.draft ? s.draft.coords.length : 0;
-  $('status-count').textContent = `${s.features.length} feature${s.features.length === 1 ? '' : 's'}`;
+  const total = store.workingFeatures().length;
+  $('status-count').textContent = `${total} feature${total === 1 ? '' : 's'}`;
   if (s.terrain3d && s.tool === 'navigate') {
     $('status-text').textContent =
       '3D terrain on — two fingers or the right button tilt the view; Line and Polygon can draw here too (lower quality)';
@@ -8075,6 +8199,8 @@ function renderStatus() {
           ? `${n} nodes along the trace · close it to fit the plane`
           : `Draw along the trace of the ${que} · every node is sampled on the DEM`;
     }
+  } else if (s.tool === 'control-point' && s.layerEdit) {
+    $('status-text').textContent = 'Tap where the new point goes · its attributes open right after';
   } else if (s.tool === 'control-point') {
     $('status-text').textContent = s.pendingControlPoint
       ? 'Fill in the point and press Save · tap the map again to move it · date and time are stamped for you'
@@ -8521,16 +8647,17 @@ export function initUI() {
     e.target.value = ''; // permite reimportar el mismo archivo
     if (!files.length) return;
     const ext = (f) => f.name.toLowerCase().replace(/^.*\./, '');
+    const esMapa = (f) => ext(f) === 'mbtiles' || ext(f) === 'pmtiles' || isGeoTiffName(f.name);
+    const mapas = files.filter(esMapa);
     const proyectos = files.filter((f) => ext(f) === 'qgz' || ext(f) === 'qgs');
-    const gpkgs = files.filter((f) => !proyectos.includes(f) && ext(f) !== 'mbtiles' && ext(f) !== 'pmtiles');
-    for (const f of files) if (ext(f) === 'mbtiles' || ext(f) === 'pmtiles') doOpenTiles(f);
-    if (gpkgs.length) {
-      (async () => {
-        for (const f of gpkgs) await doImportGeoPackage(f, proyectos[0] || null);
-      })();
-    } else if (proyectos.length) {
-      doApplyQgisProject(proyectos[0]);
-    }
+    const gpkgs = files.filter((f) => !proyectos.includes(f) && !esMapa(f));
+    // De a uno: abrir un .tif grande y leer un GeoPackage a la vez comparten
+    // memoria y el mismo cartel de progreso.
+    (async () => {
+      for (const f of gpkgs) await doImportGeoPackage(f, proyectos[0] || null);
+      if (!gpkgs.length && proyectos.length) await doApplyQgisProject(proyectos[0]);
+      for (const f of mapas) await doOpenTiles(f);
+    })();
   });
   $('file-dem').addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];
@@ -8729,6 +8856,15 @@ export function initUI() {
   // StraboSpot vive en su propio módulo: la API, el aplanado de spots y su
   // simbología no tienen por qué mezclarse con el resto de la interfaz.
   initStraboPanel({ message: showBanner, busy: setBusy });
+  initLayerEdit({
+    message: showBanner,
+    busy: setBusy,
+    closeOverlays,
+    openPanel,
+    position: positionPropsMenu,
+    adopt: adoptLayerInto,
+    map: () => mapBridge && mapBridge.map,
+  });
 
   buildPalette();
   renderLayers();
@@ -8760,6 +8896,7 @@ export function initUI() {
       store.changed('controlPointUnit') ||
       store.changed('controlPointPurpose') ||
       store.changed('pendingControlPoint') ||
+      store.changed('layerEdit') ||
       store.changed('units')
     ) {
       if (store.changed('tool')) {
@@ -8774,7 +8911,15 @@ export function initUI() {
     if (store.changed('features') || store.changed('units')) renderSamplesPanel();
     if (store.changed('ornaments')) renderSymbology();
     if (store.changed('importStyle')) syncImportControls();
-    if (store.changed('layers') || store.changed('straboDatasets') || store.changed('layerGroups')) renderLayers();
+    if (
+      store.changed('layers') ||
+      store.changed('layerGroups') ||
+      store.changed('straboDatasets') ||
+      store.changed('imported') ||
+      store.changed('layerEdit')
+    ) {
+      renderLayers();
+    }
     if (store.changed('savedSections') || store.changed('showSavedSections')) renderSavedSections();
     // Abrir un proyecto reescribe los ajustes: los controles tienen que
     // reflejarlo, o mostrarían valores que ya no son los que rigen.
@@ -8794,6 +8939,8 @@ export function initUI() {
       store.changed('tool') ||
       store.changed('draft') ||
       store.changed('features') ||
+      store.changed('imported') ||
+      store.changed('layerEdit') ||
       store.changed('selection') ||
       store.changed('snapEnabled') ||
       store.changed('traceEnabled') ||

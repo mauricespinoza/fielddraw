@@ -2502,6 +2502,105 @@ input[type='radio'] {
   white-space: nowrap;
 }
 
+/*
+ * La barra de una capa en edición. Por debajo de los menús flotantes: el
+ * recuadro de atributos puede caer encima y sus botones tienen que verse.
+ */
+.layer-edit-bar {
+  z-index: 20;
+  /* Sin esto, `left: 50%` le deja solo media pantalla para medirse. */
+  width: max-content;
+  max-width: min(94vw, 720px);
+  flex-wrap: wrap;
+  justify-content: center;
+  border-radius: 22px;
+}
+
+.layer-edit-what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 220px;
+  margin-right: 6px;
+}
+
+.layer-edit-what b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * En el teléfono va arriba, bajo la escala: abajo ya están la barra de
+ * herramientas, Deshacer y los botones del mapa. `left` y `right` a la vez, o
+ * el ancho se calcula con la mitad de la pantalla y los botones se apilan.
+ */
+@media (max-width: 680px) {
+  .layer-edit-bar {
+    left: calc(var(--safe-l) + var(--edge));
+    right: calc(var(--safe-r) + var(--edge));
+    top: calc(var(--safe-t) + 96px);
+    bottom: auto;
+    width: fit-content;
+    max-width: none;
+    margin: 0 auto;
+    transform: none;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .layer-edit-what {
+    flex: 1 0 100%;
+    flex-direction: row;
+    justify-content: center;
+    gap: 8px;
+    max-width: none;
+    margin: 0;
+  }
+
+  .layer-edit-bar .pill {
+    padding-inline: 11px;
+  }
+}
+
+#layer-edit-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#layer-edit-body .hint {
+  margin: 0 0 6px;
+}
+
+.attrs-edit {
+  align-items: center;
+}
+
+.attrs-edit input,
+.attrs-edit select,
+.attrs-edit textarea {
+  flex: 1;
+  min-width: 0;
+  max-width: 62%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  /* 16 px: por debajo, iOS hace zoom a la página al enfocar el campo. */
+  font: inherit;
+  font-size: 16px;
+}
+
+.attrs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+}
+
 /* ---------- indicador de trabajo en curso ---------- */
 .busy {
   position: absolute;

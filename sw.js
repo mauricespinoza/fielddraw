@@ -16,7 +16,7 @@
  * guarda el mapa en un archivo propio. Aquí solo sobrevive lo ya visitado.
  */
 
-const VERSION = 'v99';
+const VERSION = 'v103';
 const PRECACHE = `fielddraw-shell-${VERSION}`;
 
 /*
@@ -94,11 +94,19 @@ const SHELL = [
   './src/geomag.js',
   './src/geom.js',
   './src/geometryOps.js',
+  './src/ccitt.js',
   './src/geotiff.js',
+  './src/geotiffCrs.js',
+  './src/geotiffRead.js',
+  './src/geotiffTiles.js',
+  './src/geotiffWorker.js',
+  './src/lzw.js',
   './src/idb.js',
   './src/importedFiles.js',
   './src/importedStyle.js',
   './src/qgisSymbols.js',
+  './src/layerEdit.js',
+  './src/layerEditPanel.js',
   './src/mapExport.js',
   './src/mapFrame.js',
   './src/mapView.js',
@@ -168,13 +176,16 @@ const SHELL = [
   './src/strabo/push.js',
   './src/styles/app.css',
   './src/gpkg/index.js',
+  './src/gpkg/datum.js',
   './src/gpkg/qml.js',
   './src/gpkg/qgisExpr.js',
   './src/gpkg/qgisProject.js',
   './src/gpkg/qgisStyle.js',
   './src/gpkg/xml.js',
+  './src/gpkg/rtree.js',
   './src/gpkg/text.js',
   './src/gpkg/wkb.js',
+  './src/gpkg/writeBack.js',
 
   './vendor/maplibre-gl.js',
   './vendor/maplibre-gl.css',
@@ -183,6 +194,7 @@ const SHELL = [
   './vendor/esm/maplibre-contour.js',
   './vendor/pmtiles.js',
   './vendor/proj4.js',
+  './vendor/geotiff.js',
   './vendor/jsts.min.js',
   './vendor/sql-wasm.js',
   './vendor/sql-wasm.wasm',
