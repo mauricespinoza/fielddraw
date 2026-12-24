@@ -207,7 +207,8 @@ store.subscribe(() => {
   if (store.changed('straboStyle')) saveStraboStyle(store.getState().straboStyle);
   if (store.changed('importStyle')) saveImportStyle(store.getState().importStyle);
   // No antes de restaurar las importadas: se pisaría el estado guardado de sus filas.
-  if (store.changed('layers') && importedRestored) saveLayerState(store.currentLayerState());
+  // Los grupos viajan con las filas: apagar o renombrar uno no toca `layers`.
+  if ((store.changed('layers') || store.changed('layerGroups')) && importedRestored) saveLayerState(store.currentLayerState());
   if (store.changed('rasterAdjust')) saveRasterAdjust(store.getState().rasterAdjust);
   if (store.changed('imported') && importedRestored) {
     clearTimeout(importedTimer);

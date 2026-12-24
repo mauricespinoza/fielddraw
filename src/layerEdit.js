@@ -184,6 +184,9 @@ export function commitWorking(layer, base, working) {
   };
 }
 
+/** ¿Muestran dos capas la misma tabla del mismo archivo importado? */
+export const sameSource = (a, b) => !!a.sourceKey && a.sourceKey === b.sourceKey && a.table === b.table;
+
 /** Cuánto se ha editado una capa respecto de su archivo. */
 export function layerChanges(layer) {
   let changed = 0;

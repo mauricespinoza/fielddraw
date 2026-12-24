@@ -99,20 +99,23 @@ ok('hexadecimal', eq(parseQgisColor('#2E7D32'), { color: '#2e7d32', opacity: 1 }
 ok('basura devuelve null', parseQgisColor('no-es-un-color') === null);
 
 console.log('== filtros QGIS ==');
-ok('igualdad de texto', eq(parseQgisFilter(`"type" = 'thrust-fault'`), ['==', ['get', 'type'], 'thrust-fault']));
+// Los valores de texto se comparan como texto (`to-string`): en QGIS '1' = 1.
+const txt = (f, v) => ['==', ['to-string', ['get', f]], v];
+ok('igualdad de texto', eq(parseQgisFilter(`"type" = 'thrust-fault'`), txt('type', 'thrust-fault')));
 ok('AND', eq(parseQgisFilter(`"type" = 'dike' AND "certainty" = 'observed'`),
-   ['all', ['==', ['get', 'type'], 'dike'], ['==', ['get', 'certainty'], 'observed']]));
-ok('OR', eq(parseQgisFilter(`"a" = 1 OR "b" = 2`),
-   ['any', ['==', ['get', 'a'], 1], ['==', ['get', 'b'], 2]]));
-ok('comparación numérica', eq(parseQgisFilter(`"dip" >= 45`), ['>=', ['get', 'dip'], 45]));
-ok('distinto de', eq(parseQgisFilter(`"x" <> 'a'`), ['!=', ['get', 'x'], 'a']));
-ok('paréntesis', eq(parseQgisFilter(`("type" = 'a')`), ['==', ['get', 'type'], 'a']));
+   ['all', txt('type', 'dike'), txt('certainty', 'observed')]));
+ok('OR', eq(parseQgisFilter(`"a" = 1 OR "b" = 2`), ['any', txt('a', '1'), txt('b', '2')]));
+ok('comparación numérica', eq(parseQgisFilter(`"dip" >= 45`),
+   ['all', ['!=', ['get', 'dip'], null], ['!=', 45, null], ['>=', ['to-number', ['get', 'dip'], 0], 45]]));
+ok('distinto de', eq(parseQgisFilter(`"x" <> 'a'`), ['all', ['!=', ['get', 'x'], null], ['!', txt('x', 'a')]]));
+ok('paréntesis', eq(parseQgisFilter(`("type" = 'a')`), txt('type', 'a')));
 ok('ELSE => sin filtro', parseQgisFilter('ELSE') === null);
 ok('vacío => sin filtro', parseQgisFilter('') === null);
 ok('expresión no soportada => undefined', parseQgisFilter(`intersects($geometry, @atlas_geometry)`) === undefined);
 
 console.log('== capas MapLibre desde estilo importado ==');
 {
+  // Estilo en el formato antiguo (v1): una sesión restaurada lo sigue trayendo.
   const style = {
     rules: [
       { filter: ['==', ['get', 't'], 'a'], symbol: { kind: 'line', color: '#ff0000', opacity: 1, width: 2, dash: null } },
@@ -125,10 +128,10 @@ console.log('== capas MapLibre desde estilo importado ==');
   const solid = layers.find((l) => !l.paint['line-dasharray']);
   const dashed = layers.find((l) => l.paint['line-dasharray']);
   ok('la punteada conserva el dasharray', eq(dashed.paint['line-dasharray'], [4, 2]));
-  ok('la continua agrupa dos reglas', solid.filter[0] === 'any' && solid.filter.length === 3);
+  ok('la continua agrupa dos reglas', solid.filter[2][0] === 'any' && solid.filter[2].length === 3, JSON.stringify(solid.filter));
   ok('el color es una expresión case', solid.paint['line-color'][0] === 'case');
   // La regla 2 debe excluir explícitamente a la 1, o se pisarían.
-  const second = dashed.filter[1];
+  const second = dashed.filter[2];
   ok('las reglas posteriores niegan a las previas',
      JSON.stringify(second).includes('"!"'), JSON.stringify(second));
 }
@@ -136,11 +139,13 @@ console.log('== capas MapLibre desde estilo importado ==');
   const { layers } = buildImportedLayers({ id: 'imp', sourceId: 'src', kind: 'polygon', style: null });
   ok('polígono sin estilo produce relleno y contorno', layers.length === 2 &&
      layers[0].type === 'fill' && layers[1].type === 'line');
-  ok('el relleno filtra por geometría', eq(layers[0].filter, ['==', ['geometry-type'], 'Polygon']));
+  ok('el relleno filtra por geometría (también multipolígonos)',
+     JSON.stringify(layers[0].filter).includes('MultiPolygon'), JSON.stringify(layers[0].filter));
 }
 {
   const { layers } = buildImportedLayers({ id: 'imp', sourceId: 'src', kind: 'point', style: null });
-  ok('punto produce una capa circle', layers.length === 1 && layers[0].type === 'circle');
+  ok('punto produce una capa de icono', layers.length === 1 && layers[0].type === 'symbol' &&
+     String(layers[0].layout['icon-image']).startsWith('qg-m-'));
 }
 
 console.log('== procedencia de una traza proyectada ==');

@@ -15,6 +15,7 @@ import {
   isMultipart,
   layerChanges,
   parseFieldValue,
+  sameSource,
 } from './layerEdit.js';
 import { getSourceFile } from './importedFiles.js';
 import { buildLayerGeoPackage, writeBackToGeoPackage } from './gpkg/writeBack.js';
@@ -307,7 +308,9 @@ export async function saveLayer(id) {
     let texto;
     let avisos = [];
     if (original) {
-      const capas = imported.filter((l) => l.sourceKey === capa.sourceKey && layerChanges(l).total);
+      const editadas = imported.filter((l) => l.sourceKey === capa.sourceKey && layerChanges(l).total);
+      // Dos capas sobre una tabla llevan los mismos cambios: se escriben una vez.
+      const capas = editadas.filter((l, i) => editadas.findIndex((x) => sameSource(x, l)) === i);
       ({ bytes, warnings: avisos } = await writeBackToGeoPackage(await original.arrayBuffer(), capas));
       nombre = `${baseName(capa.sourceFile || original.name) || 'layer'}-edited.gpkg`;
       texto = `${nombre}: the original GeoPackage with your edits in ${capas.map((l) => `“${l.label}” (${changesText(l)})`).join(', ')}.`;
