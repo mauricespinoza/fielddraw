@@ -713,10 +713,12 @@ function styleFrom({ qml, node }, t, warnings, where) {
  * @param {object} project lo que devuelve `parseQgisProject`
  * @param {Map<string, object>} tables tabla → `{table, kind, fields, mapUnitMetres, qml}`
  * @param {string} [fileName] nombre del .gpkg, para preferir las capas que lo citan
+ * @param {string[]} [siblings] los otros .gpkg elegidos con él: lo que el
+ *   proyecto toma de ellos no se busca en este
  * @returns {{ matched: {table, label, style, visible, groups, projectLayerId}[],
  *             outside: string[], used: Set<string>, warnings: string[] }}
  */
-export function matchProject(project, tables, fileName) {
+export function matchProject(project, tables, fileName, siblings = []) {
   const warnings = [];
   const flat = flattenTree(project.tree);
   const byLower = new Map([...tables.keys()].map((k) => [k.toLowerCase(), k]));
@@ -728,15 +730,17 @@ export function matchProject(project, tables, fileName) {
   // hace (el .gpkg se renombró), se empareja solo por nombre de tabla.
   const cites = [...project.layers.values()].some((l) => ourFile && base(l.source.file) === ourFile);
 
+  const others = new Set(siblings.map(base).filter((f) => f && f !== ourFile));
+
   const matched = [];
   const outside = [];
   const outsideIds = [];
   const used = new Set();
-  for (const entry of flat) {
+  for (const [order, entry] of flat.entries()) {
     const ml = project.layers.get(entry.layerId);
     if (!ml) continue;
     const src = ml.source;
-    const fileOk = !cites || base(src.file) === ourFile;
+    const fileOk = cites ? base(src.file) === ourFile : !others.has(base(src.file));
     let table = null;
     if (fileOk && ml.type !== 'raster' && /ogr|^$/.test(ml.provider)) {
       if (src.layername != null) table = tables.has(src.layername) ? src.layername : byLower.get(src.layername.toLowerCase()) || null;
@@ -761,6 +765,7 @@ export function matchProject(project, tables, fileName) {
       visible: entry.checked,
       groups: entry.groups,
       projectLayerId: entry.layerId,
+      order,
     });
   }
   if (project.order) {
@@ -805,10 +810,14 @@ function fieldsOfTable(db, table, geomCol) {
  * estaba encendido: se encienden todas, puntos arriba y polígonos al fondo.
  *
  * @param {ArrayBuffer} arrayBuffer
- * @param {{ project?: object, fileName?: string }} [opts]
- * @returns {Promise<{layers: object[], warnings: string[], project: {label: string, source: string}|null}>}
+ * @param {{ project?: object, fileName?: string, siblings?: string[] }} [opts]
+ *   `siblings`: los otros GeoPackage elegidos a la vez con el mismo proyecto
+ * @returns {Promise<{layers: object[], warnings: string[], project: {label: string, source: string}|null,
+ *   matches: {ids: string[], order: number[], outside: {id: string, name: string}[]}|null}>}
+ *   `matches`: qué capas del proyecto salieron de aquí (`order[i]` es el sitio
+ *   de `layers[i]` en su árbol) y cuáles no, para juntar varios archivos
  */
-export async function importGeoPackage(arrayBuffer, { project = null, fileName = '' } = {}) {
+export async function importGeoPackage(arrayBuffer, { project = null, fileName = '', siblings = [] } = {}) {
   const SQL = await loadSql();
   const db = new SQL.Database(new Uint8Array(arrayBuffer));
   const warnings = [];
@@ -818,18 +827,18 @@ export async function importGeoPackage(arrayBuffer, { project = null, fileName =
 
   try {
     if (!tableExists(db, 'gpkg_contents')) {
-      throw new Error('El archivo no parece un GeoPackage (falta gpkg_contents)');
+      throw new Error('it is not a GeoPackage (it has no gpkg_contents table)');
     }
 
     const contents = rowsOf(
       db,
       `SELECT table_name, identifier, srs_id FROM gpkg_contents WHERE data_type = 'features'`,
     );
-    if (contents.length === 0) warnings.push('El GeoPackage no contiene tablas de features.');
+    if (contents.length === 0) warnings.push('It has no vector layers.');
 
     const hasStyles = tableExists(db, 'layer_styles');
 
-    for (const c of contents) {
+    const readTable = async (c) => {
       const table = c.table_name;
       const gc = rowsOf(
         db,
@@ -838,7 +847,7 @@ export async function importGeoPackage(arrayBuffer, { project = null, fileName =
       )[0];
       if (!gc) {
         warnings.push(`Table "${table}" declares no geometry column; skipped.`);
-        continue;
+        return;
       }
 
       const geomCol = gc.column_name;
@@ -850,7 +859,7 @@ export async function importGeoPackage(arrayBuffer, { project = null, fileName =
         rows = rowsWithKey(db, table);
       } catch (err) {
         warnings.push(`"${table}": could not be read (${err.message}); skipped.`);
-        continue;
+        return;
       }
       const features = [];
       const schema = fieldsOfTable(db, table, geomCol);
@@ -898,11 +907,16 @@ export async function importGeoPackage(arrayBuffer, { project = null, fileName =
 
       let qml = null;
       if (hasStyles) {
-        const st = rowsOf(
-          db,
-          `SELECT styleQML, styleSLD FROM layer_styles WHERE f_table_name = ? ORDER BY useAsDefault DESC, id DESC`,
-          [table],
-        )[0];
+        let st = null;
+        try {
+          st = rowsOf(
+            db,
+            `SELECT styleQML, styleSLD FROM layer_styles WHERE f_table_name = ? ORDER BY useAsDefault DESC, id DESC`,
+            [table],
+          )[0];
+        } catch (err) {
+          warnings.push(`"${table}": its saved style could not be read (${err.message}); the default style is used instead.`);
+        }
         // El QML es XML: se lee tal cual. Pasarlo por `attributeValue` decodificaba
         // `&quot;` antes de parsear y rompía los `filter="…"` de las reglas.
         if (st && st.styleQML) qml = st.styleQML instanceof Uint8Array ? blobAsText(st.styleQML) : String(st.styleQML);
@@ -925,6 +939,14 @@ export async function importGeoPackage(arrayBuffer, { project = null, fileName =
         schema,
         geojson: { type: 'FeatureCollection', features },
       });
+    };
+    // Una tabla dañada se pierde ella, no el archivo entero.
+    for (const c of contents) {
+      try {
+        await readTable(c);
+      } catch (err) {
+        warnings.push(`"${c.table_name}": could not be read (${err.message}); skipped.`);
+      }
     }
 
     usedProject = project || (await embeddedProject(db, warnings));
@@ -947,7 +969,7 @@ export async function importGeoPackage(arrayBuffer, { project = null, fileName =
     ...extra,
   });
 
-  const r = usedProject && matchProject(usedProject, tables, fileName);
+  const r = usedProject && matchProject(usedProject, tables, fileName, siblings);
   if (r && !r.matched.length) {
     // Un proyecto que no usa este archivo —guardado dentro de él, pero hecho
     // con los shapefiles de origen— no dice nada de estas capas. Tomarlo al pie
@@ -963,7 +985,9 @@ export async function importGeoPackage(arrayBuffer, { project = null, fileName =
       const t = tables.get(m.table);
       layers.push(makeLayer(t, { label: m.label, style: m.style, visible: m.visible, groups: m.groups }));
     }
-    if (r.outside.length) {
+    // Con varios archivos, lo que falta en este puede estar en otro: lo dice
+    // quien los junta.
+    if (r.outside.length && !siblings.length) {
       const list = r.outside.slice(0, 6).join(', ');
       warnings.push(
         `${r.outside.length} layer(s) of the QGIS project are not in this GeoPackage (other files, rasters or web maps) and were not imported: ${list}${r.outside.length > 6 ? ', …' : ''}.`,
@@ -997,6 +1021,13 @@ export async function importGeoPackage(arrayBuffer, { project = null, fileName =
     layers,
     warnings,
     project: usedProject ? { label: usedProject.label || usedProject.title || 'QGIS project', source: project ? 'file' : 'embedded' } : null,
+    matches: usedProject
+      ? {
+          ids: r.matched.map((m) => m.projectLayerId),
+          order: r.matched.map((m) => m.order),
+          outside: r.outsideIds.map((id, i) => ({ id, name: r.outside[i] })),
+        }
+      : null,
   };
 }
 

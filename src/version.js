@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.7.0';
+export const APP_VERSION = '1.8.0';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,14 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.8.0',
+    highlights: [
+      'Several GeoPackages can be imported at once: Import ▸ Choose files… takes all the ones you select, and a single message says what came in from each. A damaged file, or a layer that cannot be read, no longer stops the others.',
+      'GeoPackages are recognised by their content and not by their name, so on iPhone and iPad they are no longer filtered out of the file picker, and they open even if the extension was lost or changed on the way, or if they come inside a .zip.',
+      'With several GeoPackages and their .qgz, the layers arrive in one single tree, in the order and groups of the QGIS project. When two files have a layer with the same name, Layers shows which file each one comes from; Save .gpkg still writes each layer to its own file.',
+    ],
+  },
   {
     version: '1.7.0',
     highlights: [

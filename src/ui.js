@@ -125,6 +125,7 @@ import {
 import { layerChanges } from './layerEdit.js';
 import { exportGeoPackage, importGeoPackage } from './gpkg/index.js';
 import { exportMapImage, pageSizeMm } from './mapExport.js';
+import { readableError, sortImportFiles } from './importKind.js';
 import { isGeoTiffName } from './geotiffTiles.js';
 import { MBTILES_WARN_BYTES, openTileFile, readTileBytes } from './tiles.js';
 import {
@@ -1750,8 +1751,14 @@ function layerRow(layer) {
       const capa = s.imported.find((x) => x.id === l.id);
       const abierta = !!s.layerEdit && s.layerEdit.id === l.id;
       editar.classList.toggle('active', abierta);
-      if (abierta) name.textContent = `${l.label} · editing`;
-      else name.textContent = capa && layerChanges(capa).total ? `${l.label} · edited` : l.label;
+      // Dos GeoPackage con una capa del mismo nombre: se dice de cuál es cada una.
+      const archivo = (capa && capa.sourceFile) || '';
+      const repetida =
+        archivo && s.imported.some((x) => x.label === l.label && x.id !== l.id && x.sourceKey !== capa.sourceKey);
+      const rotulo = repetida ? `${l.label} (${archivo.replace(/\.(gpkg|geopackage)$/i, '')})` : l.label;
+      name.title = archivo ? `${l.label} — ${archivo}` : l.label;
+      if (abierta) name.textContent = `${rotulo} · editing`;
+      else name.textContent = capa && layerChanges(capa).total ? `${rotulo} · edited` : rotulo;
     };
   }
   if (layer.kind === 'imported' || layer.kind === 'tiles') {
@@ -4151,7 +4158,7 @@ function doExportControlPointsCSV() {
   showBanner(`${puntos.length} control point(s) exported as CSV.`, 'info');
 }
 
-async function doOpenTiles(file) {
+async function doOpenTiles(file, say = showBanner) {
   const isMbtiles = file.name.toLowerCase().endsWith('.mbtiles');
   if (isMbtiles && file.size > MBTILES_WARN_BYTES) {
     const proceed = confirm(
@@ -4169,10 +4176,10 @@ async function doOpenTiles(file) {
       : await openTileFile(file, id);
     if (!descriptor) return;
     store.addTileSet(descriptor);
-    await rememberImported(id, 'tiles', file, descriptor.derived);
+    await rememberImported(id, 'tiles', file, descriptor.derived, say);
     if (descriptor.protocol === 'geotiff') {
       const [w, h] = descriptor.pixels;
-      showBanner(
+      say(
         `${descriptor.label}: ${w} × ${h} px, ${descriptor.crs}.` +
           (descriptor.stretched
             ? ' It holds one band of values (an elevation model?), shown here in greys; it is not used as the elevation source.'
@@ -4187,9 +4194,9 @@ async function doOpenTiles(file) {
       descriptor.tileKind === 'vector' && descriptor.vectorLayers.length
         ? ` · ${descriptor.vectorLayers.length} layer(s): generic style, the format carries no symbology`
         : '';
-    showBanner(`${descriptor.label}: ${kind} ${descriptor.format}, ${zooms}${extra}.`, 'info');
+    say(`${descriptor.label}: ${kind} ${descriptor.format}, ${zooms}${extra}.`, 'info');
   } catch (err) {
-    showBanner(`Could not open the map: ${err.message}`);
+    say(`Could not open ${file.name}: ${readableError(err)}`);
   } finally {
     setBusy(null);
   }
@@ -7311,7 +7318,7 @@ function renderImportMenu() {
 async function doImportDem(file) {
   if (isGeoTiffName(file.name)) {
     showBanner(
-      'A GeoTIFF cannot be the elevation source yet: convert it to Terrain-RGB PMTiles. To see it as an image on the map, use Choose a file… above.',
+      'A GeoTIFF cannot be the elevation source yet: convert it to Terrain-RGB PMTiles. To see it as an image on the map, use Choose files… above.',
       'warn',
     );
     return;
@@ -7374,14 +7381,14 @@ function demSamplerFor(descriptor) {
  * dice, en vez de dejar creer que quedó guardado: alguien que cuenta con su
  * mapa base cargado se entera en el cerro, no antes.
  */
-async function rememberImported(id, role, file, derived) {
+async function rememberImported(id, role, file, derived, say = showBanner) {
   try {
     // Del modelo de elevación hay uno solo: el anterior deja de servir en
     // cuanto se carga otro, y quedaría ocupando disco para siempre.
     if (role === 'dem') await forgetImportedFilesByRole('dem');
     await rememberImportedFile({ id, role, file, derived });
   } catch (err) {
-    showBanner(
+    say(
       `${file.name} is open for this session, but could not be stored for the next one (${err.message}). You will have to import it again after a reload.`,
       'warn',
     );
@@ -7896,70 +7903,176 @@ function compactWarnings(warnings, max = 6) {
   return `${unicos.slice(0, max).join(' ')} (+${unicos.length - max} more notes)`;
 }
 
-async function doImportGeoPackage(file, projectFile = null) {
-  setBusy(`Reading ${file.name}…`);
+/**
+ * Importa uno o varios GeoPackage y cuenta el resultado en UN aviso.
+ *
+ * Van de a uno —sql.js carga cada archivo entero en memoria y lo suelta al
+ * terminar— y cada uno con su propio `try`: el que falla se nombra al final y
+ * los demás entran igual.
+ *
+ * @param {File[]} files
+ * @param {File|null} projectFile el .qgz/.qgs elegido con ellos
+ * @param {(text: string, variant?: string) => void} say
+ */
+async function doImportGeoPackages(files, projectFile, say) {
+  const notas = [];
+  const hechos = [];
+  const fallidos = [];
+  let project = null;
   try {
-    let project = null;
-    const notas = [];
     if (projectFile) {
+      setBusy(`Reading ${projectFile.name}…`);
       try {
         project = await readQgisProjectFile(projectFile);
       } catch (err) {
-        notas.push(`The QGIS project ${projectFile.name} could not be read (${err.message}); layers are shown without it.`);
+        notas.push(`The QGIS project ${projectFile.name} could not be read (${readableError(err)}); layers are shown without it.`);
       }
     }
-    const buf = await file.arrayBuffer();
-    const res = await importGeoPackage(buf, { project, fileName: file.name });
-    const { layers } = res;
-    const warnings = [...notas, ...res.warnings];
-    if (!layers.length) {
-      showBanner(`The GeoPackage has no usable feature layers.${warnings.length ? ` ${compactWarnings(warnings)}` : ''}`);
-      return;
+    for (const [i, file] of files.entries()) {
+      setBusy(files.length > 1 ? `Reading ${file.name} (${i + 1} of ${files.length})…` : `Reading ${file.name}…`);
+      try {
+        const res = await importGeoPackage(await file.arrayBuffer(), {
+          project,
+          fileName: file.name,
+          siblings: project ? files.filter((f) => f !== file).map((f) => f.name) : [],
+        });
+        if (!res.layers.length) {
+          const detalle = res.warnings.length ? ` (${compactWarnings(res.warnings)})` : '';
+          fallidos.push({ name: file.name, reason: `it has no usable feature layers${detalle}` });
+          continue;
+        }
+        // El original se guarda aparte: es donde se escriben las ediciones.
+        const sourceKey = `gpkg-src-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+        for (const l of res.layers) Object.assign(l, { sourceKey, sourceFile: file.name });
+        // Con un proyecto común las capas esperan a estar todas: su orden y sus
+        // grupos cruzan de un archivo a otro. Sin él, cada archivo entra ya.
+        if (!(project && files.length > 1)) store.addImportedLayers(res.layers);
+        hechos.push({ file, res });
+        try {
+          await rememberImportedFile({ id: sourceKey, role: ROLE_GPKG, file });
+        } catch (err) {
+          notas.push(
+            `${file.name} is imported, but its original could not be stored on this device (${err.message}). If you edit its layers, they will be saved to a new file without the QGIS style.`,
+          );
+        }
+      } catch (err) {
+        console.warn('[importar]', file.name, err);
+        fallidos.push({ name: file.name, reason: readableError(err) });
+      }
     }
-    // El original se guarda aparte: es donde se escriben las ediciones.
-    const sourceKey = `gpkg-src-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-    for (const l of layers) Object.assign(l, { sourceKey, sourceFile: file.name });
-    store.addImportedLayers(layers);
-    rememberImportedFile({ id: sourceKey, role: ROLE_GPKG, file }).catch((err) => {
-      showBanner(
-        `${file.name} is imported, but its original could not be stored on this device (${err.message}). If you edit its layers, they will be saved to a new file without the QGIS style.`,
-        'warn',
-      );
-    });
-    const total = layers.reduce((n, l) => n + l.geojson.features.length, 0);
-    const styled = layers.filter((l) => l.style).length;
-    const apagadas = layers.filter((l) => l.visible === false).length;
-    const parts = [
-      `${layers.length} layer(s), ${total} feature(s).`,
-      styled ? `${styled} with QGIS symbology applied.` : 'No QGIS styles: the default style is used.',
-    ];
-    if (res.project) {
-      parts.push(
-        `Order, groups and visibility from the QGIS project “${res.project.label}”${apagadas ? ` (${apagadas} layer(s) off, as in QGIS)` : ''}.`,
-      );
-    } else {
-      parts.push(
-        'The GeoPackage does not record which layers were on in QGIS: choose the .qgz together with the .gpkg to bring order, groups and visibility.',
-      );
-    }
-    if (warnings.length) parts.push(compactWarnings(warnings));
-    showBanner(parts.join(' '), warnings.length ? 'warn' : 'info');
-  } catch (err) {
-    showBanner(`Could not read the GeoPackage: ${err.message}`);
+    if (project && files.length > 1) store.addImportedLayers(inProjectOrder(hechos.map((h) => h.res)));
   } finally {
     setBusy(null);
   }
+  say(...geoPackageSummary(hechos, fallidos, notas, project));
+}
+
+/** Las capas de varios archivos en el orden del proyecto; lo que no usa, al final. */
+function inProjectOrder(results) {
+  return results
+    .flatMap((res) =>
+      res.layers.map((layer, i) => ({ layer, at: (res.matches && res.matches.order[i]) ?? Infinity })),
+    )
+    .sort((a, b) => (a.at === b.at ? 0 : a.at - b.at))
+    .map((x) => x.layer);
+}
+
+/** El aviso de lo importado: `[texto, variante]`. */
+function geoPackageSummary(hechos, fallidos, notas, project) {
+  const varios = hechos.length + fallidos.length > 1;
+  const malos = fallidos.map((f) => `${f.name}: ${f.reason}`).join('; ');
+  if (!hechos.length) {
+    return [[`Could not import ${malos}.`, ...notas].join(' '), 'warn'];
+  }
+  const layers = hechos.flatMap((h) => h.res.layers);
+  const total = layers.reduce((n, l) => n + l.geojson.features.length, 0);
+  const styled = layers.filter((l) => l.style).length;
+  const apagadas = layers.filter((l) => l.visible === false).length;
+  const off = apagadas ? ` (${apagadas} layer(s) off, as in QGIS)` : '';
+  const conProyecto = hechos.filter((h) => h.res.project);
+
+  const parts = [];
+  if (varios) {
+    parts.push(
+      `${hechos.length} of ${hechos.length + fallidos.length} GeoPackages imported: ` +
+        `${hechos.map((h) => `${h.file.name} (${h.res.layers.length})`).join(', ')}.`,
+    );
+  }
+  if (malos) parts.push(`Not imported — ${malos}.`);
+  parts.push(`${layers.length} layer(s), ${total} feature(s).`);
+  parts.push(styled ? `${styled} with QGIS symbology applied.` : 'No QGIS styles: the default style is used.');
+  if (conProyecto.length) {
+    const nombres = [...new Set(conProyecto.map((h) => `“${h.res.project.label}”`))].join(', ');
+    parts.push(`Order, groups and visibility from the QGIS project ${nombres}${off}.`);
+  } else {
+    parts.push(
+      'The GeoPackage does not record which layers were on in QGIS: choose the .qgz together with the .gpkg to bring order, groups and visibility.',
+    );
+  }
+
+  const avisos = [...notas];
+  for (const h of hechos) avisos.push(...h.res.warnings.map((w) => (varios ? `${h.file.name}: ${w}` : w)));
+  if (project && varios) {
+    // Lo que falta en un archivo y está en otro de los elegidos no falta.
+    const usadas = new Set(hechos.flatMap((h) => (h.res.matches ? h.res.matches.ids : [])));
+    const fuera = new Map();
+    for (const h of hechos) {
+      for (const o of h.res.matches ? h.res.matches.outside : []) if (!usadas.has(o.id)) fuera.set(o.id, o.name);
+    }
+    if (fuera.size) {
+      const lista = [...fuera.values()];
+      avisos.push(
+        `${lista.length} layer(s) of the QGIS project are not in these GeoPackages and were not imported: ${lista.slice(0, 6).join(', ')}${lista.length > 6 ? ', …' : ''}.`,
+      );
+    }
+  }
+  if (avisos.length) parts.push(compactWarnings(avisos));
+  return [parts.join(' '), avisos.length || malos ? 'warn' : 'info'];
+}
+
+/** Importaciones en fila: elegir más archivos mientras se leen otros no las mezcla. */
+let importQueue = Promise.resolve();
+
+/** Lo elegido en Import ▸ Choose files…: se reparte por contenido y se abre todo. */
+function importFiles(files) {
+  importQueue = importQueue.then(async () => {
+    // Un solo aviso al final: cada `showBanner` borra el anterior, y con él se
+    // perdía el motivo del archivo que falló.
+    const avisos = [];
+    const say = (text, variant = 'warn') => avisos.push({ text, variant });
+    try {
+      setBusy(files.length > 1 ? `Checking ${files.length} files…` : `Checking ${files[0].name}…`);
+      const { gpkgs, projects, maps, rejected } = await sortImportFiles(files);
+      setBusy(null);
+      for (const r of rejected) say(`Could not import ${r.name}: ${r.reason}.`);
+      if (gpkgs.length) await doImportGeoPackages(gpkgs, projects[0] || null, say);
+      else if (projects.length) await doApplyQgisProject(projects[0], say);
+      if (projects.length > 1) {
+        say(`Only one QGIS project is used at a time: ${projects[0].name}. Choose the others separately.`);
+      }
+      for (const f of maps) await doOpenTiles(f, say);
+    } catch (err) {
+      console.error('[importar]', err);
+      say(`The import stopped: ${readableError(err)}.`);
+    } finally {
+      setBusy(null);
+    }
+    if (avisos.length) {
+      showBanner(avisos.map((a) => a.text).join(' '), avisos.some((a) => a.variant !== 'info') ? 'warn' : 'info');
+    }
+  });
+  return importQueue;
 }
 
 /** Un .qgz elegido solo: se aplica a lo ya importado de sus GeoPackages. */
-async function doApplyQgisProject(file) {
+async function doApplyQgisProject(file, say = showBanner) {
   setBusy(`Reading ${file.name}…`);
   try {
     const project = await readQgisProjectFile(file);
     const { applyProjectToImported } = await import('./gpkg/index.js');
     const { updates, outside, warnings } = applyProjectToImported(project, store.getState().imported);
     if (!updates.length) {
-      showBanner(
+      say(
         `None of the imported layers belongs to ${file.name}. Choose the .gpkg and the .qgz together in the same dialog.`,
         'warn',
       );
@@ -7971,9 +8084,9 @@ async function doApplyQgisProject(file) {
       parts.push(`${outside.length} project layer(s) are not among the imported ones: ${outside.slice(0, 5).join(', ')}${outside.length > 5 ? ', …' : ''}.`);
     }
     if (warnings.length) parts.push(compactWarnings(warnings));
-    showBanner(parts.join(' '), warnings.length ? 'warn' : 'info');
+    say(parts.join(' '), warnings.length ? 'warn' : 'info');
   } catch (err) {
-    showBanner(`Could not read the QGIS project: ${err.message}`);
+    say(`Could not read the QGIS project: ${readableError(err)}`);
   } finally {
     setBusy(null);
   }
@@ -8667,18 +8780,7 @@ export function initUI() {
     const files = [...(e.target.files || [])];
     e.target.value = ''; // permite reimportar el mismo archivo
     if (!files.length) return;
-    const ext = (f) => f.name.toLowerCase().replace(/^.*\./, '');
-    const esMapa = (f) => ext(f) === 'mbtiles' || ext(f) === 'pmtiles' || isGeoTiffName(f.name);
-    const mapas = files.filter(esMapa);
-    const proyectos = files.filter((f) => ext(f) === 'qgz' || ext(f) === 'qgs');
-    const gpkgs = files.filter((f) => !proyectos.includes(f) && !esMapa(f));
-    // De a uno: abrir un .tif grande y leer un GeoPackage a la vez comparten
-    // memoria y el mismo cartel de progreso.
-    (async () => {
-      for (const f of gpkgs) await doImportGeoPackage(f, proyectos[0] || null);
-      if (!gpkgs.length && proyectos.length) await doApplyQgisProject(proyectos[0]);
-      for (const f of mapas) await doOpenTiles(f);
-    })();
+    importFiles(files);
   });
   $('file-dem').addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];

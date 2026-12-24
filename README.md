@@ -27,7 +27,7 @@ al código. Ver **Publicar y usar sin señal**.
 ## Pruebas
 
 ```bash
-for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt layerEdit thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust qgis qgisEdit; do node test/$f.test.mjs; done
+for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt layerEdit thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust qgis qgisEdit importKind; do node test/$f.test.mjs; done
 ```
 
 1453 comprobaciones sin dependencias: simplificación, simbología, estilo, store,
@@ -2069,6 +2069,17 @@ grupo «Not in the QGIS project». Si el gpkg se renombró, se empareja por
 nombre de tabla. Sin proyecto: puntos arriba, líneas, polígonos al fondo, y
 las tablas vacías se omiten.
 
+**Varios GeoPackage a la vez.** Import ▸ Choose files… admite selección
+múltiple, y `src/importKind.js` decide qué es cada archivo **por su contenido**
+(cabecera SQLite y tablas, firma de PMTiles, TIFF o ZIP), no por el nombre: el
+`<input>` va sin `accept` porque iOS no filtra bien por extensiones que no
+conoce y podía dejar los `.gpkg` en gris. Sirve también un GeoPackage sin
+extensión o dentro de un `.zip`. Se leen de a uno, el que falla no detiene a los
+demás y un solo aviso cuenta el resultado. Con un `.qgz` común, las capas de
+todos los archivos entran juntas en el orden y los grupos del proyecto. Cada
+capa recuerda su archivo (`sourceKey`), así que `Save .gpkg` escribe en el suyo;
+si dos archivos traen una capa con el mismo nombre, la fila dice de cuál es.
+
 **Grupos en FieldDraw.** Las capas importadas se pueden agrupar aunque no
 vengan de QGIS: el botón 📁 de cada fila las mete en un grupo (o crea uno
 nuevo); la cabecera del grupo tiene casilla (apaga todo el grupo sin tocar
@@ -2367,7 +2378,7 @@ del nombre de cada capa fuente.
 
 ## Importar un `.tif` georreferenciado (GeoTIFF)
 
-Entra por **Import → Choose a file…** y se comporta como un mapa offline más:
+Entra por **Import → Choose files…** y se comporta como un mapa offline más:
 orden, opacidad, ajustes de imagen, sigue ahí al reabrir sin señal y viaja en
 el paquete `.fdproj.zip`.
 
