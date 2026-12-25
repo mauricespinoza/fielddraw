@@ -1,5 +1,6 @@
 import * as store from './store.js';
 import { dragSlider, wireSliders } from './slider.js';
+import { wireLayerDrag } from './layerDrag.js';
 import { NEUTRAL, PRESETS, RANGES, isNeutral, matchPreset } from './rasterAdjust.js';
 import { NOTATION_DIPDIR, NOTATION_RHR, dipDirFromStrike, strikeFromDipDir } from './notation.js';
 import {
@@ -115,6 +116,8 @@ import {
   loadSavedProjectName,
   saveOpenTopoKey,
   saveProjectName,
+  loadBasemapsCollapsed,
+  saveBasemapsCollapsed,
 } from './persistence.js';
 import {
   flushLayerAttributes,
@@ -1627,6 +1630,7 @@ const layerRows = new Map();
 function layerRow(layer) {
   const li = document.createElement('li');
   if (layer.kind === 'imported') li.classList.add('layer-imported');
+  if (!store.DRAWING_KINDS.has(layer.kind)) li.dataset.item = `L:${layer.id}`;
 
   const head = document.createElement('div');
   head.className = 'layer-head';
@@ -1801,7 +1805,6 @@ function layerRow(layer) {
     down.textContent = '▼';
     down.setAttribute('aria-label', `Move ${layer.label} down`);
     down.addEventListener('click', () => store.moveLayer(layer.id, 1));
-    move.append(up, down);
   }
 
   head.append(toggle, move);
@@ -1823,6 +1826,13 @@ function layerRow(layer) {
     store.setLayerOpacity(layer.id, Number(range.value));
   });
   opacity.append(dragSlider(range), pct);
+  // Las flechas van aquí abajo: arriba le quitaban el sitio al nombre.
+  if (up) {
+    const flechas = document.createElement('div');
+    flechas.className = 'layer-arrows';
+    flechas.append(up, down);
+    opacity.append(flechas);
+  }
 
   li.append(head, opacity);
   if (ajuste) li.appendChild(ajuste.panel);
@@ -1866,7 +1876,7 @@ function adjustPanel(layer) {
   // Un círculo mitad lleno, el signo habitual de brillo y contraste. En SVG y
   // no con «◐»: ese carácter no está en todas las fuentes y salía diminuto.
   button.innerHTML =
-    '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">' +
+    '<svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">' +
     '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/>' +
     '<path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>';
   button.title = 'Image adjustments: brightness, contrast, saturation, hue';
@@ -2018,6 +2028,34 @@ function groupHeader(title) {
   return groupHeaders.get(title);
 }
 
+/** Los fondos se pliegan: son muchos y casi siempre se usa uno. */
+let basemapsCollapsed = loadBasemapsCollapsed();
+
+function basemapsHeader(title) {
+  const li = groupHeader(title);
+  if (!li.querySelector('button')) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'layer-group-toggle';
+    const caret = document.createElement('span');
+    caret.className = 'layer-group-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.textContent = title;
+    b.append(caret, text);
+    b.addEventListener('click', () => {
+      basemapsCollapsed = !basemapsCollapsed;
+      saveBasemapsCollapsed(basemapsCollapsed);
+      renderLayers();
+    });
+    li.replaceChildren(b);
+  }
+  const b = li.firstChild;
+  b.firstChild.textContent = basemapsCollapsed ? '▸' : '▾';
+  b.setAttribute('aria-expanded', String(!basemapsCollapsed));
+  return li;
+}
+
 /** Pone estos hijos en el nodo, y no toca nada si ya son esos y en ese orden. */
 function setChildren(node, hijos) {
   const ya = node.children;
@@ -2096,7 +2134,8 @@ function renderLayers() {
     if (g.order) {
       suyas = g.order.map((k) => suyas.find((l) => l.kind === k)).filter(Boolean);
     }
-    if (g.title) desired.push(groupHeader(g.title));
+    if (g.title) desired.push(g.nested ? basemapsHeader(g.title) : groupHeader(g.title));
+    if (g.nested && basemapsCollapsed) continue;
     const filas = g.kinds.includes('imported')
       ? groupedRows(suyas)
       : suyas.map((l) => {
@@ -2131,6 +2170,54 @@ function renderLayers() {
     if (row.up) row.up.disabled = !store.canMoveLayer(l.id, -1);
     if (row.down) row.down.disabled = !store.canMoveLayer(l.id, 1);
     if (row.group) row.group(l);
+  });
+}
+
+/* ---------- mover capas arrastrando ---------- */
+
+function wireLayerPanelDrag() {
+  const list = $('layer-list');
+  const capa = (id) => store.getState().layers.find((l) => l.id === id);
+  const grupo = (id) => store.getState().layerGroups.find((g) => g.id === id);
+  const seccion = (key) => {
+    if (key.startsWith('G:')) return 'imported';
+    const l = capa(key.slice(2));
+    const s = l && LAYER_GROUPS.find((g) => g.kinds.includes(l.kind));
+    return s ? s.kinds[0] : null;
+  };
+  const cadena = (key) => {
+    const { layerGroups } = store.getState();
+    if (key.startsWith('G:')) return store.groupChain(key.slice(2), layerGroups);
+    const l = capa(key.slice(2));
+    return l && l.groupId ? store.groupChain(l.groupId, layerGroups) : [];
+  };
+  wireLayerDrag({
+    panel: $('layer-panel'),
+    itemAt: (target) => {
+      const li = target.closest('li[data-item]');
+      if (!li || !list.contains(li)) return null;
+      if (target.closest('button, select, .select-btn, .layer-opacity, .layer-adjust')) return null;
+      const key = li.dataset.item;
+      const x = key.startsWith('G:') ? grupo(key.slice(2)) : capa(key.slice(2));
+      return x ? { key, label: x.name || x.label } : null;
+    },
+    rows: (key) =>
+      [...list.querySelectorAll('li[data-item]')]
+        .filter((li) => seccion(li.dataset.item) === seccion(key))
+        .map((li) => {
+          const k = li.dataset.item;
+          const c = cadena(k);
+          return {
+            li,
+            key: k,
+            root: c.length ? `G:${c[c.length - 1].id}` : k,
+            folder: k.startsWith('G:'),
+            collapsed: k.startsWith('G:') && !!(grupo(k.slice(2)) || {}).collapsed,
+            // Arrastrar un grupo se lleva también las filas de dentro.
+            self: k === key || (key.startsWith('G:') && c.some((g) => `G:${g.id}` === key)),
+          };
+        }),
+    onDrop: (key, ref, where) => store.placeLayerItem(key, ref, where),
   });
 }
 
@@ -2201,6 +2288,7 @@ function groupOptions(select, { exclude = null, none = '— No group —' } = {}
 function groupRow(g) {
   const li = document.createElement('li');
   li.className = 'layer-qgroup';
+  li.dataset.item = `G:${g.id}`;
   const head = document.createElement('div');
   head.className = 'layer-head';
 
@@ -8576,6 +8664,7 @@ function syncSettingsUI() {
 
 export function initUI() {
   wireSliders();
+  wireLayerPanelDrag();
   $('t-nav').addEventListener('click', () => store.setTool('navigate'));
   $('t-line').addEventListener('click', () => store.setTool('line'));
   $('t-poly').addEventListener('click', () => store.setTool('polygon'));

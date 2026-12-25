@@ -1089,7 +1089,6 @@ body,
 
 .layer-qgroup .qgroup-caret {
   flex: none;
-  width: 28px;
 }
 
 /* Un <select> nativo invisible sobre un botón: se ve como los demás botones
@@ -1129,6 +1128,35 @@ body,
 
 /* Los fondos, anidados bajo su cabecera: sangrados y con una guía a la
    izquierda para que se lea como un conjunto y no como más capas sueltas. */
+.layer-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.layer-group-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.layer-group-caret {
+  width: 24px;
+  font-size: 20px;
+  line-height: 1;
+  text-align: center;
+}
+
 .layer-panel li.layer-nest-host {
   padding: 0;
   background: none;
@@ -1163,10 +1191,85 @@ body,
   white-space: nowrap;
 }
 
-.layer-move {
+.layer-toggle input[type='checkbox'] {
+  flex: none;
+}
+
+.layer-move,
+.layer-arrows {
   display: flex;
   gap: 2px;
   flex: none;
+}
+
+.layer-move .icon-btn,
+.layer-qgroup .qgroup-caret {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  font-size: 21px;
+  line-height: 1;
+}
+
+.layer-arrows .icon-btn {
+  padding: 0;
+  font-size: 17px;
+}
+
+/* ---------- mover capas arrastrando (`layerDrag.js`) ---------- */
+
+/* Mantener apretado no debe seleccionar el nombre ni abrir el menú de iOS. */
+.layer-panel li[data-item] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.layer-panel li.layer-dragging {
+  opacity: 0.35;
+}
+
+.layer-panel li.layer-drop-in {
+  background: rgba(45, 212, 191, 0.22);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.layer-panel.layer-drag-on,
+.layer-panel.layer-drag-on * {
+  cursor: grabbing;
+}
+
+.layer-drag-chip,
+.layer-drop-line {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.layer-drag-chip {
+  max-width: min(260px, 70vw);
+  padding: 9px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--panel-solid);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layer-drop-line {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.layer-drop-line[hidden] {
+  display: none;
 }
 
 .layer-opacity {
