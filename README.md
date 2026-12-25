@@ -30,7 +30,7 @@ al código. Ver **Publicar y usar sin señal**.
 for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt layerEdit thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust qgis qgisEdit importKind i18n layerDrag; do node test/$f.test.mjs; done
 ```
 
-1487 comprobaciones sin dependencias: simplificación, simbología, estilo, store,
+1490 comprobaciones sin dependencias: simplificación, simbología, estilo, store,
 comportamiento del lápiz y de los dedos (con un DOM simulado),
 WKB/GeoPackageBinary, parsers de color y de filtros de QGIS, índice de snapping,
 camino más corto del trace, punto-en-polígono, selección, flujo de la línea de

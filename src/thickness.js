@@ -123,7 +123,10 @@ export function thicknessFromENU(base, techo, strikeDeg, dipDeg) {
     separation: sep,
     mapDistance: Math.hypot(v[0], v[1]),
     elevationDiff: v[2],
-    obliquity: sep > 1e-9 ? angleBetweenDeg(v, n) : NaN,
+    // Contra la RECTA de la normal, no contra su sentido: medir hacia abajo de
+    // la capa es tan directo como hacia arriba, y 130° son 50°. El sentido lo
+    // dice `overturned`.
+    obliquity: sep > 1e-9 ? 90 - Math.abs(90 - angleBetweenDeg(v, n)) : NaN,
     // El «techo» cae por debajo del plano de la base a lo largo de la normal:
     // o la capa está invertida, o se marcaron los dos puntos al revés.
     overturned: firmado < 0,
