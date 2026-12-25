@@ -72,8 +72,8 @@ export const METHOD_BY_ID = new Map(MEASURE_METHODS.map((m) => [m.id, m]));
 export const DEM_METHODS = new Set(['three-point', 'plane-fit']);
 
 /** Metros por grado, suficiente para un ajuste local de pocos kilómetros. */
-const M_PER_DEG_LAT = 110540;
-const M_PER_DEG_LNG = 111320;
+export const M_PER_DEG_LAT = 110540;
+export const M_PER_DEG_LNG = 111320;
 
 /**
  * Pasa a coordenadas locales en metros (Este, Norte, Arriba) respecto del
