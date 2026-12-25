@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.10.1';
+export const APP_VERSION = '1.11.0';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,15 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.11.0',
+    highlights: [
+      'Layers can be moved by dragging: hold a layer for a moment (with a mouse, just drag) and take it up or down. Drop it on a group folder to put it inside, or next to a layer outside the group to take it out. Groups are dragged the same way, with all their layers.',
+      'Basemaps can be collapsed with the arrow next to their title, and stay that way the next time you open the app.',
+      'The layer buttons (group, edit, adjust, remove…) are larger, and the ▲▼ arrows moved down next to the opacity, which leaves more room for the layer name.',
+      'The order you give to basemaps, offline maps and StraboSpot datasets is now kept after closing the app.',
+    ],
+  },
   {
     version: '1.10.1',
     highlights: [

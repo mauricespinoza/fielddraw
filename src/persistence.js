@@ -13,6 +13,7 @@ const SECTIONS_KEY = 'fielddraw.sections.v1';
 const IMPORT_STYLE_KEY = 'fielddraw.import-style.v1';
 const VIEW_KEY = 'fielddraw.view.v1';
 const LAYERS_KEY = 'fielddraw.layers.v1';
+const BASEMAPS_COLLAPSED_KEY = 'fielddraw.basemaps-collapsed.v1';
 const RASTER_ADJUST_KEY = 'fielddraw.raster-adjust.v1';
 
 /**
@@ -71,6 +72,23 @@ export function loadSavedLayerState() {
     return Array.isArray(raw) && raw.length ? raw : null;
   } catch {
     return null;
+  }
+}
+
+/** ¿Está plegada la lista de mapas base del panel de capas? */
+export function saveBasemapsCollapsed(si) {
+  try {
+    localStorage.setItem(BASEMAPS_COLLAPSED_KEY, si ? '1' : '0');
+  } catch {
+    /* sin storage: vuelve desplegada */
+  }
+}
+
+export function loadBasemapsCollapsed() {
+  try {
+    return localStorage.getItem(BASEMAPS_COLLAPSED_KEY) === '1';
+  } catch {
+    return false;
   }
 }
 

@@ -27,7 +27,7 @@ al código. Ver **Publicar y usar sin señal**.
 ## Pruebas
 
 ```bash
-for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt layerEdit thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust qgis qgisEdit importKind i18n; do node test/$f.test.mjs; done
+for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt layerEdit thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust qgis qgisEdit importKind i18n layerDrag; do node test/$f.test.mjs; done
 ```
 
 1453 comprobaciones sin dependencias: simplificación, simbología, estilo, store,
@@ -2090,10 +2090,19 @@ si dos archivos traen una capa con el mismo nombre, la fila dice de cuál es.
 
 **Grupos en FieldDraw.** Las capas importadas se pueden agrupar aunque no
 vengan de QGIS: el botón 📁 de cada fila las mete en un grupo (o crea uno
-nuevo); la cabecera del grupo tiene casilla (apaga todo el grupo sin tocar
+nuevo), o se arrastra la capa hasta la carpeta; la cabecera del grupo tiene casilla (apaga todo el grupo sin tocar
 las casillas de dentro), plegar/desplegar, ▲▼ para mover el bloque entero y ⋯
 para renombrar, desagrupar, anidar o quitar el grupo con sus capas. Los grupos
 se guardan con el proyecto.
+
+**Mover capas arrastrando** (`src/layerDrag.js`). Con el dedo o el lápiz se
+mantiene apretada la fila 350 ms y se arrastra; si el dedo se mueve antes, el
+panel se desplaza. Con el ratón se arrastra sin esperar. La línea marca dónde
+cae y a qué nivel; sobre el centro de una carpeta, entra al grupo; bajo la
+última fila de la sección, sale de cualquier grupo. Una capa no sale de su
+sección (importadas, StraboSpot, fondos) y las del dibujo no se mueven. Soltar
+fuera del panel, o Esc, cancela. Qué significa cada destino lo decide
+`placeLayerItem()` en el store.
 
 **Lo que se aproxima.** Los SVG que no van incrustados en el estilo (rutas
 como `D:/Simbología/…svg`) no viajan con el archivo: se dibuja un sustituto

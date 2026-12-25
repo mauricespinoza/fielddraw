@@ -2659,11 +2659,48 @@ export function currentLayerState() {
    * versión anterior que lea la lista los ignora sin más (su id no es el de
    * ninguna capa). Solo los que tienen algo dentro.
    */
+  /*
+   * De los mapas offline solo viaja el puesto: se abren aparte y más tarde,
+   * y sin esta marca volverían siempre encima de los demás fondos.
+   */
+  state.layers.forEach((l, i) => {
+    if (l.kind !== 'tiles') return;
+    const antes = state.layers.slice(0, i).filter((x) => propias.has(x.kind) || x.kind === 'tiles').length;
+    filas.splice(antes, 0, { id: l.id, tiles: true });
+  });
   const usados = usedGroupIds(state.layers, state.layerGroups);
   const grupos = state.layerGroups
     .filter((g) => usados.has(g.id))
     .map((g) => ({ id: g.id, group: true, name: g.name, parentId: g.parentId || null, visible: g.visible, collapsed: !!g.collapsed }));
   return [...filas, ...grupos];
+}
+
+/**
+ * Pone las capas que cumplen `cuales` en el orden guardado, sin moverlas de
+ * los puestos que ya ocupan entre las demás.
+ */
+function inSavedOrder(layers, filas, cuales) {
+  const pos = new Map(filas.map((l, i) => [l.id, i]));
+  const huecos = [];
+  layers.forEach((l, i) => {
+    if (cuales(l) && pos.has(l.id)) huecos.push(i);
+  });
+  if (huecos.length < 2) return layers;
+  const enOrden = huecos.map((i) => layers[i]).sort((a, b) => pos.get(a.id) - pos.get(b.id));
+  const out = layers.slice();
+  huecos.forEach((i, k) => {
+    out[i] = enOrden[k];
+  });
+  return out;
+}
+
+const isBackdrop = (l) => BACKDROP_KINDS.has(l.kind);
+
+/** Orden guardado de los fondos, cuando ya están abiertos los mapas offline. */
+export function applyBackdropOrder(list) {
+  if (!Array.isArray(list)) return;
+  const layers = inSavedOrder(state.layers, list.filter((l) => l && !l.group), isBackdrop);
+  if (layers.some((l, i) => l !== state.layers[i])) set({ layers });
 }
 
 /**
@@ -2701,18 +2738,8 @@ export function applyLayerState(list) {
    * cerrar la app —con una carta de QGIS de cuarenta capas, eso es perder el
    * trabajo de ordenarla.
    */
-  const pos = new Map(filas.map((l, i) => [l.id, i]));
-  const huecos = [];
-  layers.forEach((l, i) => {
-    if (l.kind === 'imported' && pos.has(l.id)) huecos.push(i);
-  });
-  if (huecos.length > 1) {
-    const enOrden = huecos.map((i) => layers[i]).sort((a, b) => pos.get(a.id) - pos.get(b.id));
-    layers = layers.slice();
-    huecos.forEach((i, k) => {
-      layers[i] = enOrden[k];
-    });
-  }
+  layers = inSavedOrder(layers, filas, (l) => l.kind === 'imported');
+  layers = inSavedOrder(layers, filas, isBackdrop);
   set({ layers: keepGroupsContiguous(layers, grupos), layerGroups: grupos });
 }
 
@@ -2791,6 +2818,7 @@ export function loadProject({
         opacity: Number.isFinite(s.opacity) ? s.opacity : l.opacity,
       };
     });
+    patch.layers = inSavedOrder(patch.layers, layers, isBackdrop);
   }
   set(patch);
 }
@@ -3017,6 +3045,14 @@ function straboPatch(list, features, layers) {
   const sinStrabo = layers.filter((l) => l.kind !== 'strabo');
   const at = belowDrawing(sinStrabo);
   const filas = out.map((d) => straboLayerEntry(d, previas.get(d.key)));
+  // Los que ya estaban conservan el orden que se les dio en el panel.
+  const puesto = [...previas.keys()];
+  const conocidas = filas
+    .filter((f) => previas.has(f.straboKey))
+    .sort((a, b) => puesto.indexOf(a.straboKey) - puesto.indexOf(b.straboKey));
+  filas.forEach((f, i) => {
+    if (previas.has(f.straboKey)) filas[i] = conocidas.shift();
+  });
   for (const d of out) {
     delete d.visible;
     delete d.opacity;
@@ -3349,10 +3385,13 @@ export function markStraboPushed(key, { baseline, newSpotIds = {}, deletedSpotId
 /** Datasets listos para guardar, con su visibilidad y opacidad de capa. */
 export function currentStraboDatasets() {
   const filas = new Map(state.layers.filter((l) => l.kind === 'strabo').map((l) => [l.straboKey, l]));
-  return state.straboDatasets.map((d) => {
-    const l = filas.get(d.key);
-    return { ...d, visible: l ? l.visible : true, opacity: l ? l.opacity : 1 };
-  });
+  const puesto = [...filas.keys()];
+  return state.straboDatasets
+    .map((d) => {
+      const l = filas.get(d.key);
+      return { ...d, visible: l ? l.visible : true, opacity: l ? l.opacity : 1 };
+    })
+    .sort((a, b) => puesto.indexOf(a.key) - puesto.indexOf(b.key));
 }
 
 /** Restaura los datasets guardados (autoguardado del dispositivo). */
@@ -3697,6 +3736,70 @@ export function renameGroup(id, name) {
   const n = String(name || '').trim();
   if (!n) return;
   set({ layerGroups: state.layerGroups.map((g) => (g.id === id ? { ...g, name: n.slice(0, 200) } : g)) });
+}
+
+/** Secciones del panel: lo que se arrastra no sale de la suya. */
+const BACKDROP_KINDS = new Set(['contours', 'hillshade', 'tiles', 'basemap']);
+function sectionOf(layer) {
+  if (!layer || DRAWING_KINDS.has(layer.kind)) return null;
+  return BACKDROP_KINDS.has(layer.kind) ? 'backdrop' : layer.kind;
+}
+
+/**
+ * Lleva una fila del panel a otro sitio, arrastrada. `key` y `refKey` son
+ * `L:<capa>` o `G:<grupo>`; `where` dice si queda antes o después de `refKey`,
+ * en su mismo nivel, o dentro de él (arriba de todo) si es un grupo. Así una
+ * capa entra a un grupo o sale de él según junto a quién se suelte.
+ * @returns {boolean} si algo cambió
+ */
+export function placeLayerItem(key, refKey, where) {
+  if (key === refKey) return false;
+  const id = key.slice(2);
+  const refId = refKey.slice(2);
+  const esGrupo = key.startsWith('G:');
+  const refGrupo = refKey.startsWith('G:');
+  let groups = state.layerGroups;
+  const capasDe = (k, lista) =>
+    k.startsWith('G:')
+      ? lista.filter((l) => l.groupId && within(l.groupId, k.slice(2), state.layerGroups))
+      : lista.filter((l) => l.id === k.slice(2));
+
+  const bloque = capasDe(key, state.layers);
+  const ref = capasDe(refKey, state.layers);
+  if (!bloque.length || !ref.length) return false;
+  const seccion = sectionOf(bloque[0]);
+  if (!seccion || seccion !== sectionOf(ref[0])) return false;
+
+  let parentId;
+  if (where === 'inside') {
+    if (!refGrupo) return false;
+    parentId = refId;
+  } else if (refGrupo) parentId = (groups.find((g) => g.id === refId) || {}).parentId || null;
+  else parentId = ref[0].groupId || null;
+  if (esGrupo && parentId && within(parentId, id, groups)) return false; // ciclo
+
+  const enBloque = new Set(bloque.map((l) => l.id));
+  let layers = state.layers.filter((l) => !enBloque.has(l.id));
+  // Si el grupo de referencia no tenía más que lo que se mueve, su sitio es
+  // el que ocupaba.
+  const quedan = ref.filter((l) => !enBloque.has(l.id));
+  let at;
+  if (!quedan.length) at = state.layers.indexOf(bloque[0]);
+  else if (where === 'after') at = layers.indexOf(quedan[quedan.length - 1]) + 1;
+  else at = layers.indexOf(quedan[0]);
+
+  let movidas = bloque;
+  if (esGrupo) {
+    groups = groups.map((g) => (g.id === id && (g.parentId || null) !== parentId ? { ...g, parentId } : g));
+  } else if ((bloque[0].groupId || null) !== parentId) {
+    const { groupId: _g, ...resto } = bloque[0];
+    movidas = [parentId ? { ...resto, groupId: parentId } : resto];
+  }
+  layers.splice(at, 0, ...movidas);
+  layers = keepGroupsContiguous(layers, groups);
+  if (layers.every((l, i) => l === state.layers[i]) && groups.every((g, i) => g === state.layerGroups[i])) return false;
+  set({ layers, layerGroups: pruneGroups(layers, groups) });
+  return true;
 }
 
 /** Deshace el grupo: lo de dentro pasa a su padre, en el mismo sitio. */

@@ -1,5 +1,8 @@
 /** Inglés → español. `{}` es un hueco; ver i18n.js. */
 export default {
+"Hold a layer and drag it to move it up or down, or drop it on a group.": "Mantén apretada una capa y arrástrala para subirla o bajarla, o suéltala sobre un grupo.",
+"Expand {}": "Expandir {}",
+"Collapse {}": "Contraer {}",
 "\"{}\" has elevations: {} moved or new vertex/vertices took theirs from the nearest original one.": "«{}» tiene elevaciones: {} vértice(s) movidos o nuevos tomaron la del original más cercano.",
 "\"{}\" is in {} and its datum shift could not be applied: it may be drawn up to 500 m off.": "«{}» está en {} y no se pudo aplicar la transformación de datum: puede quedar desplazada hasta 500 m.",
 "\"{}\": could not be read ({}); skipped.": "«{}»: no se pudo leer ({}); omitida.",

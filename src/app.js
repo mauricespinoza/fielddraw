@@ -75,6 +75,9 @@ const view = createMapView({
   onDigitizePreview: renderDigitizePreview,
 });
 
+/** Filas del panel de capas como quedaron la última vez, antes de tocar nada. */
+const filasGuardadas = loadSavedLayerState();
+
 /*
  * La vista y las capas del dispositivo, ANTES de que el mapa pinte: así lo
  * primero que se ve es donde se estaba trabajando, con el basemap que se
@@ -83,8 +86,7 @@ const view = createMapView({
 {
   const v = loadSavedView();
   if (v) view.map.jumpTo(v);
-  const capas = loadSavedLayerState();
-  if (capas) store.applyLayerState(capas);
+  if (filasGuardadas) store.applyLayerState(filasGuardadas);
   store.restoreRasterAdjust(loadSavedRasterAdjust());
 }
 let viewTimer = null;
@@ -169,14 +171,37 @@ if (savedStraboDatasets) store.loadStraboDatasets(savedStraboDatasets);
  * estilo cuando llegan, `mapView` los encuentra en el store al montarlo; si ya
  * lo montó, se enchufan por la suscripción de siempre.
  */
-restoreImportedFiles();
+let importedRestored = false;
+let mapasRestaurados = false;
+restoreImportedFiles()
+  .catch((err) => console.warn('[importados]', err))
+  .then(() => {
+    if (store.getState().tileSets.length) store.applyBackdropOrder(filasGuardadas);
+    mapasRestaurados = true;
+    if (importedRestored) saveLayerState(filasDeCapas());
+  });
+
+/**
+ * El estado de las filas, para guardarlo. Mientras los mapas offline se abren
+ * —un .mbtiles grande tarda—, los que faltan conservan su puesto guardado.
+ */
+function filasDeCapas() {
+  const filas = store.currentLayerState();
+  if (mapasRestaurados || !filasGuardadas) return filas;
+  for (let i = filasGuardadas.length - 1; i >= 0; i--) {
+    const f = filasGuardadas[i];
+    if (!f || !f.tiles || filas.some((x) => x.id === f.id)) continue;
+    const sig = filasGuardadas.slice(i + 1).find((x) => filas.some((y) => y.id === x.id));
+    filas.splice(sig ? filas.findIndex((y) => y.id === sig.id) : filas.length, 0, f);
+  }
+  return filas;
+}
 
 /*
  * Las capas de GeoPackage importadas. Ya están convertidas, así que reabrirlas
  * no necesita red. Se restauran ANTES de empezar a guardar: si el autosave
  * arrancara con la lista vacía, borraría lo guardado antes de leerlo.
  */
-let importedRestored = false;
 loadSavedImportedLayers().then((capas) => {
   if (capas.length) {
     store.restoreImportedLayers(capas);
@@ -211,7 +236,7 @@ store.subscribe(() => {
   if (store.changed('importStyle')) saveImportStyle(store.getState().importStyle);
   // No antes de restaurar las importadas: se pisaría el estado guardado de sus filas.
   // Los grupos viajan con las filas: apagar o renombrar uno no toca `layers`.
-  if ((store.changed('layers') || store.changed('layerGroups')) && importedRestored) saveLayerState(store.currentLayerState());
+  if ((store.changed('layers') || store.changed('layerGroups')) && importedRestored) saveLayerState(filasDeCapas());
   if (store.changed('rasterAdjust')) saveRasterAdjust(store.getState().rasterAdjust);
   if (store.changed('imported') && importedRestored) {
     clearTimeout(importedTimer);
