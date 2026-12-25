@@ -9,7 +9,7 @@ import {
   yieldTo,
 } from './geometryOps.js';
 import { confirmTopology } from './topology.js';
-import { reshapeGeometry } from './reshape.js';
+import { crossings, reshapeGeometry } from './reshape.js';
 import { isMultipart } from './layerEdit.js';
 
 /**
@@ -227,6 +227,13 @@ function bboxOfPolygon(g) {
   return b;
 }
 
+/** Cuántas veces cruza la línea el contorno, contando todos sus anillos. */
+function timesCrossed(g, line) {
+  return (g.type === 'Polygon' ? [g.coordinates] : g.coordinates)
+    .flat()
+    .reduce((n, r) => n + crossings(r.slice(0, -1), line, true).length, 0);
+}
+
 /** Área plana, respecto de un origen cercano para no perder decimales. */
 function planeArea(g, [ox, oy]) {
   let total = 0;
@@ -258,12 +265,13 @@ function planeArea(g, [ox, oy]) {
  *
  * Entra en el mismo paso de Deshacer que el Reshape.
  *
- * @returns {Promise<{vecinos: number, cubiertos: number}>} `cubiertos`: los que
- *   habrían desaparecido enteros, y se dejan como estaban
+ * @returns {Promise<{vecinos: number, cubiertos: number, fallidos: number}>}
+ *   `cubiertos`: los que habrían desaparecido enteros, y se dejan como estaban;
+ *   `fallidos`: los que no se pudieron calcular
  */
 export async function settleNeighbours(cambios, linea) {
   const st = store.getState();
-  const nada = { vecinos: 0, cubiertos: 0 };
+  const nada = { vecinos: 0, cubiertos: 0, fallidos: 0 };
   if (!st.topoEdit || !cambios.length) return nada;
   const lista = store.workingFeatures();
   const elegidos = new Set(st.selection);
@@ -275,6 +283,7 @@ export async function settleNeighbours(cambios, linea) {
   const nuevas = new Map(); // id → geometrías; la primera es la del elemento
   const actual = (f) => (nuevas.has(f.properties.id) ? nuevas.get(f.properties.id)[0] : f.geometry);
   let cubiertos = 0;
+  let fallidos = 0;
   for (const { antes, despues } of cambios) {
     const a = bboxOfPolygon(antes);
     const d = bboxOfPolygon(despues);
@@ -290,7 +299,8 @@ export async function settleNeighbours(cambios, linea) {
     for (const f of cerca) {
       const g = actual(f);
       const out = reshapeGeometry(g, linea.coords, linea.tolerance);
-      if (!out) continue;
+      // Si la línea lo cruza más veces, pasó a un tercero: no es solo suyo.
+      if (!out || timesCrossed(g, linea.coords) > 2) continue;
       const cedio = planeArea(g, caja) - planeArea(out, caja);
       if (Math.abs(cedio - gano) > Math.abs(gano) * 1e-6) continue;
       nuevas.set(f.properties.id, [out, ...(nuevas.get(f.properties.id) || []).slice(1)]);
@@ -301,7 +311,14 @@ export async function settleNeighbours(cambios, linea) {
 
     for (const f of cerca) {
       const g = actual(f);
-      const piezas = await yieldTo(g, antes, despues);
+      let piezas;
+      try {
+        piezas = await yieldTo(g, antes, despues);
+      } catch {
+        // Una geometría que no se deja calcular no impide acomodar las demás.
+        fallidos++;
+        continue;
+      }
       if (!piezas) continue;
       if (!piezas.length) {
         cubiertos++;
@@ -317,7 +334,7 @@ export async function settleNeighbours(cambios, linea) {
     }
   }
   // Mientras se calculaba se pudo deshacer o cerrar la capa.
-  if (!nuevas.size || store.workingFeatures() !== lista) return { ...nada, cubiertos };
+  if (!nuevas.size || store.workingFeatures() !== lista) return { ...nada, cubiertos, fallidos };
   store.setFeatures(
     lista.flatMap((f) => {
       const gs = nuevas.get(f.properties.id);
@@ -325,7 +342,7 @@ export async function settleNeighbours(cambios, linea) {
       return [{ ...f, geometry: gs[0] }, ...gs.slice(1).map((g) => store.derivedFeature(f, g))];
     }),
   );
-  return { vecinos: nuevas.size, cubiertos };
+  return { vecinos: nuevas.size, cubiertos, fallidos };
 }
 
 /**

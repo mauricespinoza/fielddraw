@@ -2480,7 +2480,7 @@ Topological editing*, de fábrica), los polígonos que no estaban seleccionados
 siguen al contorno nuevo (`settleNeighbours` en `editOps.js`). Sin eso, el
 polígono crecía por debajo de su vecino, que se pinta encima y tapa el cambio. Si
 el tramo era el contacto con un solo vecino, la misma línea redibuja a los dos;
-si creció sobre varios, cada uno cede lo cubierto; si se encogió ante varios, lo
+si creció sobre varios, cada uno cede lo cubierto (y queda en dos elementos si lo parte); si se encogió ante varios, lo
 que soltó queda libre. No se toca a los que ya se solapaban —están encima, no al
 lado— ni a los que desaparecerían enteros. Todo es un paso de Deshacer.
 

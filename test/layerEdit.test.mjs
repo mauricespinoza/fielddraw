@@ -357,6 +357,11 @@ console.log('== reshape acomoda a los vecinos ==');
   r = await hacer(crece);
   ok('sobre dos vecinos, cede cada uno', r.vecinos === 2 && String(areas()) === '118,41,41', String(areas()));
 
+  // Entra y sale por el mismo vecino, pero en medio pasa a otro.
+  poner([caja(0, 0, 10, 10), caja(10, 0, 20, 10), caja(20, 0, 30, 10)]);
+  r = await hacer([[9, 2], [23, 2], [23, 8], [9, 8]]);
+  ok('si la línea pasa a un tercero, ceden los dos y el de en medio queda en dos', r.vecinos === 2 && String(areas()) === '178,20,20,82', `${r.vecinos} ${areas()}`);
+
   poner([caja(0, 0, 10, 10), caja(10, 0, 20, 10), caja(11, 4, 12, 5)]);
   r = await hacer(crece);
   ok('uno que quedaría cubierto entero no se borra', store.getState().features.length === 3 && areas()[2] === 1, String(areas()));

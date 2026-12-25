@@ -4274,12 +4274,13 @@ async function runReshape(linea) {
       return;
     }
     if (store.getState().tool === 'reshape') store.setTool('select');
-    const { vecinos, cubiertos } = await settleNeighbours(cambios, trazo);
+    const { vecinos, cubiertos, fallidos } = await settleNeighbours(cambios, trazo);
     const partes = [`${redibujados} feature(s) reshaped.`];
     if (intactos) partes.push(`${intactos} left alone: the line did not cross them.`);
     if (vecinos) partes.push(`${vecinos} neighbouring polygon(s) adjusted to the new outline.`);
     if (cubiertos) partes.push(`${cubiertos} polygon(s) lie entirely under the new outline and were left as they are.`);
-    showBanner(partes.join(' '), 'info');
+    if (fallidos) partes.push(`${fallidos} neighbouring polygon(s) could not be adjusted: check them for overlaps.`);
+    showBanner(partes.join(' '), fallidos ? 'warn' : 'info');
   } catch (err) {
     showBanner(err.message, 'warn');
   }

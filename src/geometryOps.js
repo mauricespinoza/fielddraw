@@ -251,6 +251,28 @@ const OVERLAY_MIN = 0.01;
  */
 export async function yieldTo(neighbour, before, after) {
   const jsts = await loadJsts();
+  /*
+   * Dos bordes casi iguales son justo lo que hace fallar a JTS: el cruce cae
+   * fuera de las dos líneas por el último decimal y lanza una excepción. Se
+   * repite entonces redondeando a una grilla de ~0,01 mm, 0,1 mm y 1 mm.
+   */
+  let fallo;
+  for (const grid of [0, 1e10, 1e9, 1e8]) {
+    try {
+      return giveUp(jsts, ...[neighbour, before, after].map((g) => (grid ? roundTo(g, grid) : g)));
+    } catch (err) {
+      fallo = err;
+    }
+  }
+  throw fallo;
+}
+
+function roundTo(geometry, grid) {
+  const r = (c) => (typeof c[0] === 'number' ? c.map((v) => Math.round(v * grid) / grid) : c.map(r));
+  return { type: geometry.type, coordinates: r(geometry.coordinates) };
+}
+
+function giveUp(jsts, neighbour, before, after) {
   const reader = new jsts.io.GeoJSONReader();
   const writer = new jsts.io.GeoJSONWriter();
   const read = (g) => {
