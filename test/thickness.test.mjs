@@ -62,7 +62,7 @@ console.log('== lo que acompaña al número ==');
   ok('la distancia en planta', cerca(r.mapDistance, 100));
   ok('la diferencia de cotas', cerca(r.elevationDiff, 50));
   ok('la separación recta', cerca(r.separation, Math.hypot(100, 50)));
-  ok('la oblicuidad está entre 0 y 180', r.obliquity >= 0 && r.obliquity <= 180);
+  ok('la oblicuidad está entre 0 y 90', r.obliquity >= 0 && r.obliquity <= 90);
 
   // El «techo» por debajo del plano de la base: o la capa está invertida, o se
   // marcaron los dos puntos al revés. Lo segundo es lo habitual.
@@ -70,6 +70,17 @@ console.log('== lo que acompaña al número ==');
   ok('se detecta el par invertido', alReves.overturned === true);
   ok('pero el espesor sigue siendo positivo', alReves.thickness > 0);
   ok('y el firmado guarda el signo', alReves.signedThickness < 0);
+
+  // Medir en un sentido o en el otro es igual de oblicuo.
+  const ida = T.thicknessFromENU(P(0, 0, 0), P(100, 0, 0), 0, 40);
+  const vuelta = T.thicknessFromENU(P(100, 0, 0), P(0, 0, 0), 0, 40);
+  ok('la oblicuidad no depende del sentido', cerca(ida.obliquity, 50) && cerca(vuelta.obliquity, 50),
+     `${ida.obliquity} ${vuelta.obliquity}`);
+  const avisa = (m) => T.thicknessWarnings({ ...m, sd: 1, resolution: 1 }).some((w) => w.includes('bedding plane'));
+  ok('contra el manteo no avisa de «casi en la misma capa»', !avisa(vuelta));
+  ok('y sigue avisando cuando sí lo están, en ambos sentidos',
+     avisa(T.thicknessFromENU(P(0, 0, 0), P(5, 500, 0), 0, 40))
+     && avisa(T.thicknessFromENU(P(5, 500, 0), P(0, 0, 0), 0, 40)));
 }
 
 console.log('== el segundo punto se ajusta a la ortogonal al rumbo ==');

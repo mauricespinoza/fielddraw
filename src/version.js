@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.11.3';
+export const APP_VERSION = '1.11.5';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,12 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.11.5',
+    highlights: [
+      'Measuring thickness against the dip direction no longer warns by mistake that the two points sit almost in the same bedding plane.',
+    ],
+  },
   {
     version: '1.11.3',
     highlights: [
