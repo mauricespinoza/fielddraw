@@ -2648,6 +2648,19 @@ input[type='radio'] {
   border-radius: 22px;
 }
 
+.layer-edit-bar.behind {
+  display: none;
+}
+
+/* El ámbar es el color de la línea de Reshape en el mapa. */
+.reshape-bar {
+  border-color: #ffa726;
+}
+
+.reshape-bar .layer-edit-what {
+  max-width: 300px;
+}
+
 .layer-edit-what {
   display: flex;
   flex-direction: column;
@@ -2692,6 +2705,15 @@ input[type='radio'] {
 
   .layer-edit-bar .pill {
     padding-inline: 11px;
+  }
+
+  .reshape-bar .layer-edit-what {
+    flex-wrap: wrap;
+    max-width: none;
+  }
+
+  .reshape-bar .layer-edit-what b {
+    flex: none;
   }
 }
 

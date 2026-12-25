@@ -1001,7 +1001,7 @@ export function addVertex(p) {
   }
 
   const draft = state.draft || { kind: geomKindForTool(state.tool), coords: [] };
-  set({ draft: { ...draft, coords: [...draft.coords, p] } });
+  set({ draft: { ...markStretch(draft), coords: [...draft.coords, p] } });
 }
 
 export function appendStroke(pts) {
@@ -1010,7 +1010,30 @@ export function appendStroke(pts) {
   // vez de dejarlo abrir un borrador de línea que nadie pidió.
   if (state.tool === 'navigate' || state.tool === 'select' || state.tool === 'thickness' || pts.length === 0) return;
   const draft = state.draft || { kind: geomKindForTool(state.tool), coords: [] };
-  set({ draft: { ...draft, coords: [...draft.coords, ...pts] } });
+  set({ draft: { ...markStretch(draft), coords: [...draft.coords, ...pts] } });
+}
+
+/** En Reshape, anota dónde empieza cada tramo, para poder quitar el último. */
+function markStretch(draft) {
+  return draft.kind === 'reshape'
+    ? { ...draft, stretches: [...(draft.stretches || []), draft.coords.length] }
+    : draft;
+}
+
+/** Quita el último tramo de la línea de Reshape: un nodo o un trazo entero. */
+export function undoReshapeStretch() {
+  const d = state.draft;
+  if (!d || d.kind !== 'reshape') return;
+  const stretches = (d.stretches || []).slice();
+  const at = stretches.pop() || 0;
+  set({ draft: at ? { ...d, stretches, coords: d.coords.slice(0, at) } : null });
+}
+
+/** Devuelve la línea que no llegó a redibujar nada, para seguirla. */
+export function reopenReshape(linea) {
+  if (state.tool !== 'reshape' || state.draft) return false;
+  set({ draft: { kind: 'reshape', coords: linea.coords, stretches: linea.stretches } });
+  return true;
 }
 
 export function undoVertex() {
@@ -1023,11 +1046,12 @@ export function undoVertex() {
     return;
   }
   const coords = state.draft.coords.slice(0, -1);
+  const stretches = state.draft.stretches?.filter((i) => i < coords.length);
   if (!coords.length) {
     cancelDraft();
     return;
   }
-  set({ draft: coords.length ? { ...state.draft, coords } : null });
+  set({ draft: { ...state.draft, coords, ...(stretches ? { stretches } : {}) } });
 }
 
 export function cancelDraft() {
@@ -1111,7 +1135,7 @@ export function finishDraft() {
   if (d.kind === 'reshape') {
     set({
       draft: null,
-      pendingReshape: d.coords.length >= 2 ? { coords: d.coords } : null,
+      pendingReshape: d.coords.length >= 2 ? { coords: d.coords, stretches: d.stretches } : null,
     });
     return;
   }

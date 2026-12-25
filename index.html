@@ -224,7 +224,7 @@
       <div class="splash-card">
         <img class="splash-icon" src="./icons/favicon.svg" width="112" height="112" alt="" />
         <div class="splash-name"><span class="brand-name-a">Field</span><span class="brand-name-b">Draw</span></div>
-        <div class="splash-version" id="splash-version">v1.11.0</div>
+        <div class="splash-version" id="splash-version">v1.11.1</div>
         <div class="splash-bar" aria-hidden="true"><i></i></div>
       </div>
     </div>
@@ -2042,6 +2042,14 @@
         <button class="pill" id="layer-edit-save" disabled>Save .gpkg</button>
         <button class="pill" id="layer-edit-discard">Discard</button>
         <button class="pill accent" id="layer-edit-done">Done</button>
+      </div>
+
+      <!-- Línea de Reshape abierta: los toques le suman nodos hasta Listo. -->
+      <div class="pickdips-bar layer-edit-bar reshape-bar hidden" id="reshape-bar" role="toolbar" aria-label="Reshape line in progress">
+        <span class="layer-edit-what"><b>Reshape line in progress</b><span class="count" id="reshape-count"></span></span>
+        <button class="pill" id="reshape-undo">Undo last stretch</button>
+        <button class="pill" id="reshape-discard">Discard</button>
+        <button class="pill accent" id="reshape-done">Done</button>
       </div>
 
       <!-- Franja de contactos: el ancho se fija viendo la banda sobre el mapa. -->

@@ -2337,9 +2337,6 @@ export function createMapView({
    */
   const SYNTHETIC_CLICK_MS = 500;
 
-  /** Cuánto tiene que alejarse un trazo de Reshape para aplicarse solo. */
-  const RESHAPE_STROKE_PX = 24;
-
   /** Instante del último toque de dedo o lápiz ya atendido. Ver arriba. */
   let taponPunteroAt = 0;
 
@@ -3851,16 +3848,6 @@ export function createMapView({
       stroke.reset();
       clearPreview();
       store.appendStroke(coords);
-      /*
-       * Un trazo de Reshape está completo al levantar el lápiz. Esperar un
-       * doble toque o Listo dejaba la línea dibujada sin que pasara nada, y
-       * los toques siguientes se le sumaban como vértices. Un roce corto no
-       * cuenta como trazo: es un toque con pulso.
-       */
-      if (store.getState().tool === 'reshape') {
-        const [x0, y0] = screen[0];
-        if (screen.some(([x, y]) => Math.hypot(x - x0, y - y0) > RESHAPE_STROKE_PX)) store.finishDraft();
-      }
     },
 
     onFinish: () => store.finishDraft(),
@@ -3874,6 +3861,9 @@ export function createMapView({
       // herramienta: es la salida de la edición que siempre está disponible,
       // incluso con el Pencil apoyado dibujando.
       const d = st.draft;
+      // La línea de Reshape se arma por tramos y termina cuando se dice: un
+      // roce de la mano no debe aplicarla a medio hacer.
+      if (d && d.kind === 'reshape') return;
       if (d && d.coords.length > 0) {
         const pts = d.coords.map((c) => {
           const q = map.project(c);

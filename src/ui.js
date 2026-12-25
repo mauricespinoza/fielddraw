@@ -4355,6 +4355,17 @@ async function runReshape(linea) {
     const trazo = { ...linea, tolerance: pixelsToDegrees(RESHAPE_TOUCH_PX) };
     const { redibujados, intactos, cambios } = applyReshape(trazo);
     if (redibujados === 0) {
+      // Pudo costar varios tramos: se devuelve, para seguirla. Si se salió a
+      // Elegir ya no hay dónde; el cambio de herramienta termina después de
+      // esto, y por eso se espera a que haya terminado.
+      await null;
+      if (store.reopenReshape(linea)) {
+        showBanner(
+          'Nothing was reshaped yet: the line has to start and end on the outline, or cross it twice. Keep drawing it, or press Discard.',
+          'warn',
+        );
+        return;
+      }
       showBanner(
         'Nothing was reshaped: the line has to start and end on the outline, or cross it twice. Draw it again, or go back to Select to choose another feature.',
         'warn',
@@ -8366,6 +8377,20 @@ function renderToolbar() {
    * no solo se apagan, y el separador que los antecede se va con ellos para
    * no dejar una rayita suelta entre Rehacer y el siguiente botón visible.
    */
+  /*
+   * La línea de Reshape abierta se anuncia con su propia barra, en el sitio de
+   * la de la capa: mientras está abierta los toques agregan nodos en vez de
+   * seleccionar, y tiene que verse. Tapar la otra evita además dos Listo y dos
+   * Descartar que significan cosas distintas.
+   */
+  const reshapeAbierto = hasDraft && s.draft.kind === 'reshape';
+  $('reshape-bar').classList.toggle('hidden', !reshapeAbierto);
+  $('layer-edit-bar').classList.toggle('behind', reshapeAbierto);
+  if (reshapeAbierto) {
+    $('reshape-count').textContent = `${s.draft.coords.length} node(s) · keep adding taps or strokes`;
+    $('reshape-done').disabled = s.draft.coords.length < 2;
+  }
+
   $('sep-draft').classList.toggle('hidden', !hasDraft);
   $('t-finish').classList.toggle('hidden', !hasDraft);
   $('t-cancel').classList.toggle('hidden', !hasDraft);
@@ -8497,8 +8522,8 @@ function renderStatus() {
     $('status-text').textContent = !s.selection.length
       ? 'Tap the feature to reshape, then draw the new stretch of its outline'
       : n > 0
-        ? `Reshape line with ${n} vertices · double tap or Done to redraw that stretch`
-        : `Drag the new outline across the ${s.selection.length} selected feature(s) · lift to apply it`;
+        ? `Reshape line still open · ${n} nodes · Done applies it`
+        : `Draw the new outline of the ${s.selection.length} selected feature(s), with taps, strokes or both · then Done`;
   } else if (s.tool === 'cut') {
     if (s.cutSource === 'feature') {
       $('status-text').textContent = s.selection.length
@@ -8674,6 +8699,9 @@ export function initUI() {
   );
   $('t-finish').addEventListener('click', () => store.finishDraft());
   $('t-cancel').addEventListener('click', () => store.cancelDraft());
+  $('reshape-undo').addEventListener('click', () => store.undoReshapeStretch());
+  $('reshape-discard').addEventListener('click', () => store.cancelDraft());
+  $('reshape-done').addEventListener('click', () => store.finishDraft());
   $('t-select').addEventListener('click', () => store.setTool('select'));
   $('t-vertices').addEventListener('click', () => store.setTool('vertices'));
   $('t-cut').addEventListener('click', () => store.setTool('cut'));
