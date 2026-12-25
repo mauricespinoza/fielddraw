@@ -14,7 +14,7 @@ import {
   pixelMmFromDiagonal,
 } from './scale.js';
 import { closeAttrs, importedEntries, importedTitle, openAttrs } from './attrs.js';
-import { COMPASS_DIP_SIGMA_DEG, COMPASS_STRIKE_SIGMA_DEG, measureThickness } from './thickness.js';
+import { COMPASS_DIP_SIGMA_DEG, COMPASS_STRIKE_SIGMA_DEG, MIN_ACROSS_STRIKE_M, measureThickness, snapAcrossStrike } from './thickness.js';
 import { initSectionPanel, renderSectionPanel, runSection } from './sectionPanel.js';
 import { buildSection } from './section.js';
 import { sketcherDocument } from './sectionExport.js';
@@ -5803,11 +5803,20 @@ async function runThickness(pending) {
     showBanner('Still reading the elevations of the previous measurement.');
     return;
   }
-  const { from, to } = pending || {};
-  if (!from || !to) {
+  const { from, to: toque } = pending || {};
+  if (!from || !toque) {
     store.clearPendingThickness();
     return;
   }
+
+  // El toque se lleva a la ortogonal al rumbo antes de pedir ninguna cota.
+  const ajuste = snapAcrossStrike(from.lngLat, toque, from.strike, from.dip);
+  if (Math.abs(ajuste.across) < MIN_ACROSS_STRIKE_M) {
+    store.clearPendingThickness();
+    showBanner('That point is along strike from the measurement, so there is no thickness between them. Mark one across strike.', 'warn');
+    return;
+  }
+  const to = ajuste.lngLat;
 
   thicknessBusy = true;
   const st = store.getState();
@@ -5863,8 +5872,19 @@ async function runThickness(pending) {
      * que lo nombre, queda como un trazo suelto sobre la carta que además no
      * se puede seleccionar ni borrar como los demás.
      */
-    const resumen = `True thickness ${formatMetres(r.thickness)} ±${formatMetres(r.sd)} · ${Math.round(r.separation)} m apart, ${Math.round(r.obliquity)}° off the bedding normal.`;
-    const limpiar = { onDismiss: () => store.clearThickness() };
+    // Si el toque se corrió, se dice cuánto: el punto ajustado puede haber
+    // quedado fuera del contacto que se quería marcar.
+    const corrido =
+      ajuste.shift >= 1 ? ` Point moved ${formatMetres(ajuste.shift)} onto the line perpendicular to strike.` : '';
+    const resumen = `True thickness ${formatMetres(r.thickness)} ±${formatMetres(r.sd)} · ${Math.round(r.separation)} m apart, ${Math.round(r.obliquity)}° off the bedding normal.${corrido}`;
+    // Solo limpia SU medida: si mientras tanto se empezó otra, el aviso viejo
+    // se cierra al abrir el nuevo y se llevaría la que está en curso.
+    const medida = store.getState().thickness;
+    const limpiar = {
+      onDismiss: () => {
+        if (store.getState().thickness === medida) store.clearThickness();
+      },
+    };
     if (r.warnings.length) showBanner(`${resumen} ${r.warnings.join(' ')}`, 'warn', limpiar);
     else showBanner(resumen, 'info', limpiar);
   } catch (err) {
@@ -6759,7 +6779,7 @@ function measurementSection(body, medida, reabrir) {
     closePropsMenu();
     if (store.startThickness(p.id)) {
       showBanner(
-        `Now tap the other surface of the unit. The thickness is measured normal to ${formatStrikeDip(p.strike, p.dip)}.`,
+        `Now tap the other surface of the unit. The point snaps to the line perpendicular to strike, and the thickness is measured normal to ${formatStrikeDip(p.strike, p.dip)}.`,
         'info',
       );
     } else {
@@ -8504,7 +8524,7 @@ function renderStatus() {
       : conMenu;
   } else if (s.tool === 'thickness') {
     $('status-text').textContent = s.thicknessFrom
-      ? `Tap the other surface of the unit · thickness measured normal to ${formatStrikeDip(s.thicknessFrom.strike, s.thicknessFrom.dip)}`
+      ? `Tap the other surface of the unit · it snaps perpendicular to strike · thickness normal to ${formatStrikeDip(s.thicknessFrom.strike, s.thicknessFrom.dip)}`
       : 'Pick a strike and dip measurement first';
   } else if (s.tool === 'hole') {
     /*

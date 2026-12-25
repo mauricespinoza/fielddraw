@@ -72,6 +72,41 @@ console.log('== lo que acompaña al número ==');
   ok('y el firmado guarda el signo', alReves.signedThickness < 0);
 }
 
+console.log('== el segundo punto se ajusta a la ortogonal al rumbo ==');
+{
+  const { toLocalENU } = await import(BASE + 'structure.js');
+  const from = [-71.4, -37.4];
+  const metros = (to) => {
+    const { enu: [a, b] } = toLocalENU([{ lngLat: from, elevation: 0 }, { lngLat: to, elevation: 0 }]);
+    return [b.x - a.x, b.y - a.y];
+  };
+  const toques = [[-71.39, -37.395], [-71.412, -37.391], [-71.402, -37.41]];
+  for (const strike of [0, 37, 90, 215, 300]) {
+    const s = strike * Math.PI / 180;
+    const rumbo = [Math.sin(s), Math.cos(s)];
+    for (const tap of toques) {
+      const r = T.snapAcrossStrike(from, tap, strike, 40);
+      const v = metros(r.lngLat);
+      const alo = (v[0] * rumbo[0] + v[1] * rumbo[1]) / Math.hypot(...v);
+      ok(`rumbo ${strike}: la línea queda ortogonal`, Math.abs(alo) < 1e-3, String(alo));
+      // El más cercano: el corrimiento va entero a lo largo del rumbo.
+      const t = metros(tap);
+      const d = [t[0] - v[0], t[1] - v[1]];
+      ok(`rumbo ${strike}: y es el punto más cercano al toque`,
+         Math.abs(d[0] * v[0] + d[1] * v[1]) < 1e-3 * Math.hypot(...d) * Math.hypot(...v) + 1e-6
+         && Math.abs(Math.hypot(...d) - r.shift) < 1);
+    }
+  }
+  const ya = T.snapAcrossStrike(from, [-71.39, -37.4], 0, 30);
+  ok('si ya estaba en la ortogonal no se mueve', ya.shift < 1e-6 && cerca(ya.lngLat[0], -71.39, 1e-9));
+  ok('positivo hacia el manteo', ya.across > 0 && T.snapAcrossStrike(from, [-71.41, -37.4], 0, 30).across < 0);
+  ok('un toque en el rumbo no deja separación',
+     Math.abs(T.snapAcrossStrike(from, [-71.4, -37.39], 0, 30).across) < T.MIN_ACROSS_STRIKE_M);
+  const plana = T.snapAcrossStrike(from, [-71.39, -37.39], 0, 0);
+  ok('una capa horizontal no tiene ortogonal y el punto se queda',
+     !plana.snapped && plana.lngLat[0] === -71.39 && plana.lngLat[1] === -37.39);
+}
+
 console.log('== incertidumbre ==');
 {
   const base = P(0, 0, 0);

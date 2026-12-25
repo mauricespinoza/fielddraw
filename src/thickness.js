@@ -22,7 +22,7 @@
  */
 
 import { DEM_VERTICAL_SIGMA_M } from './dem.js';
-import { gaussPair, makeRandom, seedFrom, toLocalENU } from './structure.js';
+import { M_PER_DEG_LAT, M_PER_DEG_LNG, gaussPair, makeRandom, seedFrom, toLocalENU } from './structure.js';
 
 const RAD = Math.PI / 180;
 
@@ -53,6 +53,44 @@ export function normalFromStrikeDip(strikeDeg, dipDeg) {
   const dipDir = ((strikeDeg + 90) % 360) * RAD;
   const d = dipDeg * RAD;
   return [Math.sin(dipDir) * Math.sin(d), Math.cos(dipDir) * Math.sin(d), Math.cos(d)];
+}
+
+/** Por debajo de esta distancia sobre la ortogonal, no hay segundo punto. */
+export const MIN_ACROSS_STRIKE_M = 1;
+
+/**
+ * Lleva el punto marcado a la ortogonal al rumbo que pasa por la medida.
+ *
+ * Es la proyección perpendicular en planta, o sea el punto de esa recta más
+ * cercano al toque. Hay que hacerlo ANTES de leer la cota: el espesor necesita
+ * la del punto ajustado, no la de donde cayó el lápiz.
+ *
+ * Una capa horizontal no tiene rumbo, y por tanto tampoco ortogonal: ahí el
+ * punto se devuelve tal cual.
+ *
+ * @param {[number,number]} from   donde está la medida
+ * @param {[number,number]} tap    donde se tocó
+ * @returns {{lngLat:[number,number], across:number, shift:number, snapped:boolean}}
+ *   `across`: metros desde la medida, con signo (positivo hacia el manteo);
+ *   `shift`: metros que se corrió el toque.
+ */
+export function snapAcrossStrike(from, tap, strikeDeg, dipDeg) {
+  const mLng = M_PER_DEG_LNG * Math.cos(from[1] * RAD);
+  const x = (tap[0] - from[0]) * mLng;
+  const y = (tap[1] - from[1]) * M_PER_DEG_LAT;
+  if (!(dipDeg > 0)) {
+    return { lngLat: [tap[0], tap[1]], across: Math.hypot(x, y), shift: 0, snapped: false };
+  }
+  const az = (strikeDeg + 90) * RAD;
+  const ux = Math.sin(az);
+  const uy = Math.cos(az);
+  const across = x * ux + y * uy;
+  return {
+    lngLat: [from[0] + (across * ux) / mLng, from[1] + (across * uy) / M_PER_DEG_LAT],
+    across,
+    shift: Math.abs(x * uy - y * ux),
+    snapped: true,
+  };
 }
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
