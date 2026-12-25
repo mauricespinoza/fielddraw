@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.11.1';
+export const APP_VERSION = '1.11.3';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,13 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.11.3',
+    highlights: [
+      'Measure thickness from here now always measures perpendicular to strike: the second point snaps to the closest spot on that line, the elevation is read there, and the result says how far the point moved.',
+      'Starting another thickness while the previous result is still on screen no longer cancels the new one.',
+    ],
+  },
   {
     version: '1.11.1',
     highlights: [

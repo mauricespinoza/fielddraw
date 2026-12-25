@@ -30,7 +30,7 @@ al código. Ver **Publicar y usar sin señal**.
 for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt layerEdit thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust qgis qgisEdit importKind i18n layerDrag; do node test/$f.test.mjs; done
 ```
 
-1453 comprobaciones sin dependencias: simplificación, simbología, estilo, store,
+1487 comprobaciones sin dependencias: simplificación, simbología, estilo, store,
 comportamiento del lápiz y de los dedos (con un DOM simulado),
 WKB/GeoPackageBinary, parsers de color y de filtros de QGIS, índice de snapping,
 camino más corto del trace, punto-en-polígono, selección, flujo de la línea de
@@ -1878,6 +1878,12 @@ PNG/SVG/Copy exportan lo que está en pantalla.
 Con una medida seleccionada, **Measure thickness from here** en su menú de
 propiedades arma el gesto: el siguiente toque en el mapa marca la otra
 superficie que limita la unidad, y sale el espesor.
+
+El segundo punto **se ajusta a la ortogonal al rumbo** que pasa por la medida:
+de esa recta se toma el punto más cercano al toque, y es ahí —no donde cayó el
+lápiz— donde se lee la cota. El aviso dice cuántos metros se corrió, porque si
+son muchos el punto ajustado puede haber quedado fuera del contacto. En una capa
+horizontal no hay rumbo y el punto se queda donde se marcó.
 
 El espesor de una unidad **no** es la distancia que se mide en el mapa ni la
 diferencia de cotas: es la distancia entre las dos superficies paralelas que la
