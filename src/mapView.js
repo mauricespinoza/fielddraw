@@ -17,6 +17,7 @@ import {
   bboxOf,
   boxRing,
   featuresInRegion,
+  isTapGesture,
   nearestOnPolyline,
   pickFeature,
   ringsOf,
@@ -2998,9 +2999,6 @@ export function createMapView({
   const lassoFreeEl = document.getElementById('lasso-free');
   const lassoFreeShape = document.getElementById('lasso-free-shape');
 
-  /** Cuánto hay que correrse para que un toque pase a ser lazo, en px. */
-  const LASSO_MIN_PX = 6;
-
   /** Separación mínima entre puntos del trazo a mano alzada, en px. */
   const LASSO_STEP_PX = 3;
 
@@ -3013,8 +3011,16 @@ export function createMapView({
    */
   const lassoShape = () => (store.getState().selectMode === 'rect' ? 'rect' : 'lasso');
 
-  function beginLasso(screen) {
-    lasso = { start: screen, shape: lassoShape(), region: null, path: [screen] };
+  function beginLasso(screen, pointerType) {
+    lasso = {
+      start: screen,
+      shape: lassoShape(),
+      region: null,
+      path: [screen],
+      pointerType,
+      t0: performance.now(),
+      extent: 0,
+    };
   }
 
   /**
@@ -3026,10 +3032,13 @@ export function createMapView({
   function moveLasso(screen) {
     if (!lasso) return;
     const [x0, y0] = lasso.start;
-    const lejos = Math.hypot(screen[0] - x0, screen[1] - y0) >= LASSO_MIN_PX;
-    if (!lasso.region && !lejos) return;
+    lasso.extent = Math.max(lasso.extent, Math.hypot(screen[0] - x0, screen[1] - y0));
+    const esToque =
+      !lasso.region &&
+      isTapGesture(lasso.extent, performance.now() - lasso.t0, lasso.pointerType);
 
     if (lasso.shape === 'rect') {
+      if (esToque) return;
       const box = [
         Math.min(x0, screen[0]),
         Math.min(y0, screen[1]),
@@ -3046,12 +3055,14 @@ export function createMapView({
     }
 
     // A mano alzada: se guarda el trazo, ralo, para no acumular un punto por
-    // frame — la región se cierra sola entre el último punto y el primero.
+    // frame — la región se cierra sola entre el último punto y el primero. Se
+    // guarda también mientras parece un toque, para que el lazo no pierda su
+    // comienzo si acaba siéndolo.
     const ultimo = lasso.path[lasso.path.length - 1];
     if (Math.hypot(screen[0] - ultimo[0], screen[1] - ultimo[1]) >= LASSO_STEP_PX) {
       lasso.path.push(screen);
     }
-    if (lasso.path.length < 3) return;
+    if (esToque || lasso.path.length < 3) return;
     lasso.region = lasso.path;
     lassoFreeEl.hidden = false;
     lassoFreeShape.setAttribute('points', lasso.path.map((p) => `${p[0]},${p[1]}`).join(' '));
@@ -3088,10 +3099,13 @@ export function createMapView({
        * No llegó a ser un lazo: un clic elige uno y reemplaza, y con Shift
        * alterna, que es como selecciona cualquier escritorio. La tolerancia
        * es la del dedo cuando lo que tocó fue un dedo: un contacto es una
-       * línea de dos píxeles de ancho y la yema cubre cuarenta.
+       * línea de dos píxeles de ancho y la yema cubre cuarenta. Se mira donde
+       * se APOYÓ, que es donde se apuntó: al levantar, la punta resbala.
        */
       const dedo = info && info.pointerType && info.pointerType !== 'mouse';
-      selectAt(screen, { additive, tolerance: dedo ? FINGER_PICK_PX : 12 });
+      const teniaAlgo = store.getState().selection.length > 0;
+      const acerto = selectAt(l.start, { additive, tolerance: dedo ? FINGER_PICK_PX : 12 });
+      if (!acerto && !teniaAlgo) importedTap(l.start);
       return;
     }
 
@@ -3102,7 +3116,26 @@ export function createMapView({
       store.setSelection([...ya]);
     } else {
       store.setSelection(ids);
+      // El lazo solo alcanza lo editable. Sobre una capa importada cerrada no
+      // elige nada, y sin decirlo parece que la herramienta falló.
+      if (!ids.length && !store.getState().layerEdit && importedHitAt(l.start)) {
+        onEditMessage('To select features of an imported layer, turn on its ✎ in Layers.', 'info');
+      }
     }
+  }
+
+  /**
+   * Toque de Elegir sobre una capa importada que no se está editando: enseña
+   * sus atributos, lo mismo que la pulsación sostenida. No entra en la
+   * selección —ver `openPropsFor`—, pero el toque contesta algo. Quien toca
+   * afuera para soltar lo marcado no pasa por aquí.
+   */
+  function importedTap(screen) {
+    if (!onImportedFeatureTap || store.getState().layerEdit) return;
+    const hit = importedHitAt(screen);
+    if (!hit) return;
+    highlightForeign(hit.exact ? hit.feature.geometry : null);
+    onImportedFeatureTap(hit, screen);
   }
 
   /**
@@ -3608,10 +3641,10 @@ export function createMapView({
     },
     lassoMode: () => store.getState().tool === 'select',
     onAddingToSelection: (on) => store.setAddingToSelection(on),
-    onDragStart: (p) => {
+    onDragStart: (p, pointerType) => {
       if (onMapTap) onMapTap();
       const st = store.getState();
-      if (st.tool === 'select') return beginLasso(p);
+      if (st.tool === 'select') return beginLasso(p, pointerType);
       if (st.tool === 'measure') {
         if (st.draft && st.draft.kind === 'digitize-dip') return beginDigitizeDrag();
         return beginStrikeDrag(p);

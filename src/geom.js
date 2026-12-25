@@ -212,6 +212,31 @@ export function segmentsIntersect(a, b, c, d) {
   return onSeg(c, d, a) || onSeg(c, d, b) || onSeg(a, b, c) || onSeg(a, b, d);
 }
 
+/** Cuánto puede correrse un gesto y seguir siendo un toque, en px. */
+const TAP_EXTENT_MOUSE = 6;
+const TAP_EXTENT_TOUCH = 16;
+
+/** Un toque rápido con el dedo o el lápiz resbala más: hasta aquí, y en esto. */
+const QUICK_TAP_EXTENT = 28;
+const QUICK_TAP_MS = 250;
+
+/**
+ * ¿El gesto sigue siendo un toque, o ya es un lazo?
+ *
+ * Con el ratón bastan seis píxeles para distinguirlos. El dedo y el lápiz
+ * tiemblan más que eso solo con apoyarse, y con el umbral del ratón casi todo
+ * toque suyo acababa en un lazo diminuto: el contacto que pasaba a diez
+ * píxeles, que un toque limpio sí elige, quedaba fuera.
+ *
+ * @param {number} extent  lo más lejos que llegó de donde se apoyó, en px
+ * @param {number} ms  cuánto lleva apoyado
+ * @param {string} [pointerType]  'mouse', 'pen' o 'touch'
+ */
+export function isTapGesture(extent, ms, pointerType = 'mouse') {
+  if (pointerType !== 'pen' && pointerType !== 'touch') return extent < TAP_EXTENT_MOUSE;
+  return extent < TAP_EXTENT_TOUCH || (ms < QUICK_TAP_MS && extent < QUICK_TAP_EXTENT);
+}
+
 /** Los cuatro vértices de `[minX, minY, maxX, maxY]`, en orden. */
 export function boxRing(box) {
   return [

@@ -2,6 +2,7 @@ import {
   chainLines,
   featuresInBox,
   featuresInRegion,
+  isTapGesture,
   pickFeature,
   pointInPolygon,
   pointInRing,
@@ -727,6 +728,17 @@ console.log('== lazo a mano alzada ==');
      !ids.includes('en la esquina opuesta'), JSON.stringify(ids));
   ok('una región con menos de tres puntos no elige nada',
      featuresInRegion(features, [[0, 0], [1, 1]], proj).length === 0);
+}
+
+console.log('== toque o lazo ==');
+{
+  ok('el temblor del lápiz sigue siendo un toque', isTapGesture(12, 600, 'pen'));
+  ok('y el del dedo', isTapGesture(12, 600, 'touch'));
+  ok('un toque rápido puede resbalar más', isTapGesture(24, 120, 'pen'));
+  ok('el mismo corrimiento, sin prisa, es un lazo', !isTapGesture(24, 400, 'pen'));
+  ok('un arrastre rápido y largo es un lazo', !isTapGesture(40, 100, 'touch'));
+  ok('con el ratón el lazo empieza a los pocos píxeles',
+     isTapGesture(5, 600, 'mouse') && !isTapGesture(7, 100, 'mouse'));
 }
 
 console.log('== cambiar el tipo de una falla ==');

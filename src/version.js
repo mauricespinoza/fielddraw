@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.11.1';
+export const APP_VERSION = '1.11.2';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,13 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.11.2',
+    highlights: [
+      'Select now takes a tap for a tap: with a finger or the Pencil, the small slip of the tip no longer turns it into a tiny lasso that misses what you pointed at. Dragging still draws the lasso.',
+      'Tapping an imported layer with Select shows its attributes. To select its features, turn on its ✎ in Layers; the app says so if you lasso a layer that is not being edited.',
+    ],
+  },
   {
     version: '1.11.1',
     highlights: [
