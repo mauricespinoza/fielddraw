@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.11.0';
+export const APP_VERSION = '1.11.1';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,13 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.11.1',
+    highlights: [
+      'Reshape no longer ends when you lift the Pencil: build the line with freehand strokes, single nodes, Snap and Follow trace in any order, and press Done when it is ready.',
+      'While the line is open, a bar on the map says so, with Undo last stretch, Discard and Done. If the line does not reach the outline, it stays open so you can carry on.',
+    ],
+  },
   {
     version: '1.11.0',
     highlights: [

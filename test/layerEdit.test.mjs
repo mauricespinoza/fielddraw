@@ -384,5 +384,33 @@ console.log('== reshape acomoda a los vecinos ==');
   store.clearPendingReshape();
 }
 
+console.log('== la línea de reshape se arma por tramos ==');
+{
+  store.loadFeatures([{ type: 'Feature', id: 'a', properties: { id: 'a', kind: 'polygon', type: 'x' }, geometry: { type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]] } }]);
+  store.setSelection(['a']);
+  store.setTool('reshape');
+  store.appendStroke([[9, 2], [12, 2], [13, 3]]);
+  store.addVertex([13, 5]);
+  store.appendStroke([[13, 7], [12, 8], [9, 8]]);
+  const n = () => (store.getState().draft ? store.getState().draft.coords.length : 0);
+  ok('trazo, nodo y trazo quedan en una sola línea abierta', n() === 7 && !store.getState().pendingReshape);
+  store.undoReshapeStretch();
+  ok('quitar el último tramo quita el trazo entero', n() === 4);
+  store.undoReshapeStretch();
+  ok('y luego el nodo', n() === 3);
+  store.undoVertex();
+  store.addVertex([13, 8]);
+  store.undoReshapeStretch();
+  ok('también tras quitar un vértice suelto', n() === 2);
+  store.finishDraft();
+  const linea = store.getState().pendingReshape;
+  store.clearPendingReshape();
+  ok('Listo la publica', linea.coords.length === 2 && !store.getState().draft);
+  ok('si no sirvió se puede reabrir', store.reopenReshape(linea) && n() === 2);
+  store.cancelDraft();
+  store.setTool('select');
+  ok('fuera de Reshape no se reabre', store.reopenReshape(linea) === false && !store.getState().draft);
+}
+
 console.log(fails ? `\n${fails} fallo(s)` : '\ntodo bien');
 process.exit(fails ? 1 : 0);

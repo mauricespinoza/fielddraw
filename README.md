@@ -464,7 +464,7 @@ vacío, con botones que todavía no respondían.
 | Cortar | seleccionar, luego **Cortar**: dibujar la línea, o tocar otro elemento |
 | Unir | seleccionar dos o más y pulsar **Unir** |
 | Compartir vértices | **Topología** (sobre la selección, o sobre todo el dibujo) |
-| Redibujar un contorno | seleccionar, luego **Reshape**: trazar el tramo nuevo de un punto a otro del contorno; se aplica al levantar |
+| Redibujar un contorno | seleccionar, luego **Reshape**: trazar el tramo nuevo de un punto a otro del contorno, con toques, trazos o ambos, y **Listo** |
 | Quitar un área interior | **Hole**: dibujar el contorno de lo que sobra dentro del polígono |
 | Editar una capa importada | botón **✎** de esa capa, en el panel de Capas |
 | Espesor estratigráfico | seleccionar un dip, **Measure thickness from here**, y tocar la otra superficie |
@@ -2469,12 +2469,15 @@ los dos usos reales:
   partido: gana el mayor, o sea se **recorta** el pequeño, que es justo el lado
   que uno acaba de dejar fuera al trazar.
 
-**Se aplica al levantar.** Un trazo está completo cuando se suelta, y no hace
-falta la pausa del trazo libre: arrastrar ya dibuja. También se puede marcar la
-línea con toques y cerrarla con doble toque o **Listo**. Si funcionó, la
-herramienta vuelve a **Elegir** con lo redibujado marcado; quedarse en Reshape
-hacía que el siguiente toque empezara otra línea en vez de seleccionar. Si no
-funcionó se sigue en Reshape, para repetir el trazo.
+**Se arma por tramos y termina con Listo.** Un trazo a mano alzada, nodos sueltos,
+Snap y Follow trace se combinan en el orden que haga falta: levantar el lápiz no
+la da por terminada, y tampoco un toque del dedo. Arrastrar ya dibuja, sin la
+pausa del trazo libre. Mientras está abierta, los toques agregan nodos y no
+seleccionan, así que una barra lo dice en el mapa, con *Undo last stretch* (quita
+el último nodo o trazo entero), **Descartar** y **Listo**; tapa la de la capa,
+para que no haya dos Listo distintos. El doble toque también la cierra. Si
+funcionó, la herramienta vuelve a **Elegir** con lo redibujado marcado; si no
+llegó al contorno, la línea sigue abierta para continuarla.
 
 Los extremos no tienen que pasarse del borde: a 14 px o menos cuentan como
 apoyados en él. Solo se miran cuando con los cruces de verdad no basta.
@@ -2493,8 +2496,7 @@ si creció sobre varios, cada uno cede lo cubierto (y queda en dos elementos si 
 que soltó queda libre. No se toca a los que ya se solapaban —están encima, no al
 lado— ni a los que desaparecerían enteros. Todo es un paso de Deshacer.
 
-Con la línea abierta, **Listo** la aplica, sea el del trazo o el de la barra de la
-capa, y volver a Elegir también. En una línea abierta no
+Volver a Elegir con la línea abierta también la aplica. En una línea abierta no
 hay nada que elegir — se sustituye el tramo entre los dos cruces y se conservan
 las dos puntas.
 
