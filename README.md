@@ -2473,7 +2473,19 @@ apoyados en él. Solo se miran cuando con los cruces de verdad no basta.
 Con el exterior cruzado, los huecos no se tocan. Si la línea solo cruza un hueco,
 se redibuja el hueco. En un elemento de varias partes cambian las que la línea
 cruce. Para mover el **contacto entre dos polígonos**, seleccionar los dos: la
-misma línea los redibuja a la vez y no queda hueco ni solape. En una línea abierta no
+misma línea los redibuja a la vez y no queda hueco ni solape.
+
+**Los vecinos se acomodan.** Con la edición topológica puesta (*Ajustes ·
+Topological editing*, de fábrica), los polígonos que no estaban seleccionados
+siguen al contorno nuevo (`settleNeighbours` en `editOps.js`). Sin eso, el
+polígono crecía por debajo de su vecino, que se pinta encima y tapa el cambio. Si
+el tramo era el contacto con un solo vecino, la misma línea redibuja a los dos;
+si creció sobre varios, cada uno cede lo cubierto (y queda en dos elementos si lo parte); si se encogió ante varios, lo
+que soltó queda libre. No se toca a los que ya se solapaban —están encima, no al
+lado— ni a los que desaparecerían enteros. Todo es un paso de Deshacer.
+
+Con la línea abierta, **Listo** la aplica, sea el del trazo o el de la barra de la
+capa, y volver a Elegir también. En una línea abierta no
 hay nada que elegir — se sustituye el tramo entre los dos cruces y se conservan
 las dos puntas.
 

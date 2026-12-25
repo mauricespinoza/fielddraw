@@ -34,7 +34,7 @@ const { datumWithoutShift, shiftFor, withShift } = await import('../src/gpkg/dat
 const { buildRTree } = await import('../src/gpkg/rtree.js');
 const { decodeGeoPackageBinaryFull, encodeGeoPackageBinaryDims } = await import('../src/gpkg/wkb.js');
 const { fieldsOf, layerChanges, parseFieldValue } = await import('../src/layerEdit.js');
-const { applyCut, applyMerge, applyReshape } = await import('../src/editOps.js');
+const { applyCut, applyMerge, applyReshape, settleNeighbours } = await import('../src/editOps.js');
 const { deleteVertices, insertVertex, moveVertices } = await import('../src/vertexEdit.js');
 const { featuresInBox, pickFeature } = await import('../src/geom.js');
 
@@ -323,6 +323,65 @@ console.log('== PSAD56 y SAD69 sin parámetros de datum ==');
   const vuelta = new SQL.Database((await writeBackToGeoPackage(original, [editada])).bytes);
   const g = decodeGeoPackageBinaryFull(rowsOf(vuelta, 'SELECT geom FROM pts')[0].geom).geometry.coordinates;
   ok('y vuelve a su sitio al guardar', Math.hypot(g[0] - 320000, g[1] - 5850000) < 0.01, g);
+}
+
+console.log('== reshape acomoda a los vecinos ==');
+{
+  store.finishLayerEdit();
+  const caja = (x0, y0, x1, y1) => ({ type: 'Polygon', coordinates: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]] });
+  const area = (g) => {
+    const r = g.coordinates[0];
+    let s2 = 0;
+    for (let i = 1; i < r.length; i++) s2 += r[i - 1][0] * r[i][1] - r[i][0] * r[i - 1][1];
+    return Math.abs(s2 / 2);
+  };
+  const poner = (gs) => {
+    store.loadFeatures(gs.map((geometry, i) => ({ type: 'Feature', id: `p${i}`, properties: { id: `p${i}`, kind: 'polygon', type: 'x' }, geometry })));
+    store.setSelection(['p0']);
+  };
+  const areas = () => store.getState().features.map((f) => Math.round(area(f.geometry) * 1000) / 1000);
+  const hacer = async (coords) => settleNeighbours(applyReshape({ coords }).cambios, { coords });
+
+  const crece = [[9, 2], [13, 2], [13, 8], [9, 8]];
+  poner([caja(0, 0, 10, 10), caja(10, 0, 20, 10)]);
+  let r = await hacer(crece);
+  ok('un vecino cede lo que el otro gana', r.vecinos === 1 && String(areas()) === '118,82', String(areas()));
+  store.undo();
+  ok('y es un solo paso de deshacer', String(areas()) === '100,100');
+
+  poner([caja(0, 0, 10, 10), caja(10, 0, 20, 10)]);
+  r = await hacer([[11, 2], [7, 2], [7, 8], [11, 8]]);
+  ok('si se encoge, el vecino ocupa lo que soltó', r.vecinos === 1 && String(areas()) === '82,118', String(areas()));
+
+  poner([caja(0, 0, 10, 10), caja(10, 0, 20, 5), caja(10, 5, 20, 10)]);
+  r = await hacer(crece);
+  ok('sobre dos vecinos, cede cada uno', r.vecinos === 2 && String(areas()) === '118,41,41', String(areas()));
+
+  // Entra y sale por el mismo vecino, pero en medio pasa a otro.
+  poner([caja(0, 0, 10, 10), caja(10, 0, 20, 10), caja(20, 0, 30, 10)]);
+  r = await hacer([[9, 2], [23, 2], [23, 8], [9, 8]]);
+  ok('si la línea pasa a un tercero, ceden los dos y el de en medio queda en dos', r.vecinos === 2 && String(areas()) === '178,20,20,82', `${r.vecinos} ${areas()}`);
+
+  poner([caja(0, 0, 10, 10), caja(10, 0, 20, 10), caja(11, 4, 12, 5)]);
+  r = await hacer(crece);
+  ok('uno que quedaría cubierto entero no se borra', store.getState().features.length === 3 && areas()[2] === 1, String(areas()));
+
+  poner([caja(0, 0, 10, 10), caja(5, 0, 20, 10)]);
+  r = await hacer(crece);
+  ok('uno que ya estaba encima no se toca', r.vecinos === 0 && areas()[1] === 150, String(areas()));
+
+  store.setTopoEdit(false);
+  poner([caja(0, 0, 10, 10), caja(10, 0, 20, 10)]);
+  r = await hacer(crece);
+  ok('sin edición topológica, los vecinos quedan igual', r.vecinos === 0 && areas()[1] === 100);
+  store.setTopoEdit(true);
+
+  store.setSelection(['p0']);
+  store.setTool('reshape');
+  for (const c of crece) store.addVertex(c);
+  store.setTool('select');
+  ok('volver a Elegir publica la línea en vez de perderla', !!store.getState().pendingReshape && store.getState().tool === 'select');
+  store.clearPendingReshape();
 }
 
 console.log(fails ? `\n${fails} fallo(s)` : '\ntodo bien');

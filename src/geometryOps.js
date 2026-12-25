@@ -236,6 +236,62 @@ export async function differencePolygons(polygonGeoJSON, holeGeoJSON) {
   return piezas.map((g) => writer.write(g));
 }
 
+/** Solape previo, respecto del vecino, a partir del cual se toma por deliberado. */
+const OVERLAY_MIN = 0.01;
+
+/**
+ * Lo que le queda a un vecino cuando el polígono de al lado crece sobre él.
+ *
+ * El borde nuevo se toma del polígono que creció, así que los dos comparten sus
+ * vértices exactos. Un vecino que YA se solapaba con él —un depósito encima de
+ * su roca— no está al lado sino encima, y no se toca.
+ *
+ * @returns {object[]|null} piezas de mayor a menor, [] si no quedaría nada,
+ *   null si no hay nada que ceder
+ */
+export async function yieldTo(neighbour, before, after) {
+  const jsts = await loadJsts();
+  /*
+   * Dos bordes casi iguales son justo lo que hace fallar a JTS: el cruce cae
+   * fuera de las dos líneas por el último decimal y lanza una excepción. Se
+   * repite entonces redondeando a una grilla de ~0,01 mm, 0,1 mm y 1 mm.
+   */
+  let fallo;
+  for (const grid of [0, 1e10, 1e9, 1e8]) {
+    try {
+      return giveUp(jsts, ...[neighbour, before, after].map((g) => (grid ? roundTo(g, grid) : g)));
+    } catch (err) {
+      fallo = err;
+    }
+  }
+  throw fallo;
+}
+
+function roundTo(geometry, grid) {
+  const r = (c) => (typeof c[0] === 'number' ? c.map((v) => Math.round(v * grid) / grid) : c.map(r));
+  return { type: geometry.type, coordinates: r(geometry.coordinates) };
+}
+
+function giveUp(jsts, neighbour, before, after) {
+  const reader = new jsts.io.GeoJSONReader();
+  const writer = new jsts.io.GeoJSONWriter();
+  const read = (g) => {
+    const geom = reader.read(g);
+    return geom.isValid() ? geom : geom.buffer(0);
+  };
+  const vecino = read(neighbour);
+  const nuevo = read(after);
+  if (!vecino.intersects(nuevo)) return null;
+  const area = vecino.getArea();
+  const previo = vecino.intersection(read(before)).getArea();
+  if (previo > area * OVERLAY_MIN) return null;
+  if (vecino.intersection(nuevo).getArea() - previo <= area * 1e-9) return null;
+  return parts(vecino.difference(nuevo))
+    .filter((g) => !g.isEmpty() && g.getArea() > area * 1e-9)
+    .sort((a, b) => b.getArea() - a.getArea())
+    .map((g) => writer.write(g));
+}
+
 /**
  * Compacidad de Polsby-Popper: 4π·área/perímetro².
  *
