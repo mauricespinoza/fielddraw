@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.10.0';
+export const APP_VERSION = '1.10.1';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,14 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.10.1',
+    highlights: [
+      'Reshape adjusts the neighbouring polygons to the new outline, so the change is no longer hidden under them and no gap or overlap is left. Undo takes it all back in one step; Settings ▸ Topological editing turns it off.',
+      'With a Reshape, Split or Hole line still open, Done in the layer bar now applies it. Before, it closed the layer and the line was lost without a word. Going back to Select applies an open Reshape too.',
+      'Snap and Follow trace are on show as soon as you pick Line, Polygon, Hole, Split or Reshape, not only after the first point.',
+    ],
+  },
   {
     version: '1.10.0',
     highlights: [

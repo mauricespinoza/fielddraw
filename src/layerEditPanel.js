@@ -120,6 +120,16 @@ function renderBar() {
 }
 
 function finish() {
+  /*
+   * Con una línea de Reshape, Split o Hole a medias, Listo la aplica y no
+   * cierra la capa. Hay dos botones con ese nombre a la vez, el del trazo y el
+   * de la capa, y éste descartaba la línea sin decir nada.
+   */
+  const { draft } = store.getState();
+  if (draft && ['reshape', 'cut', 'hole'].includes(draft.kind) && draft.coords.length > 1) {
+    store.finishDraft();
+    return;
+  }
   const capa = store.editedLayer();
   store.finishLayerEdit();
   const despues = capa && store.getState().imported.find((l) => l.id === capa.id);

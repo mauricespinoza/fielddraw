@@ -152,6 +152,7 @@ import {
   applyMerge,
   applyHole,
   applyReshape,
+  settleNeighbours,
   applyTopology,
 } from './editOps.js';
 import {
@@ -4253,36 +4254,34 @@ function pixelsToDegrees(px) {
 const RESHAPE_TOUCH_PX = 14;
 
 /**
- * Aplica la línea de reshape. Síncrono: la geometría es propia y no hay que
- * cargar JSTS.
+ * Aplica la línea de reshape y acomoda a los vecinos.
  *
  * Si funcionó se vuelve a Elegir, con lo redibujado todavía marcado. Quedarse
  * en Reshape hacía que el siguiente toque —casi siempre, para elegir otro
  * polígono— empezara otra línea sin decirlo, y parecía que la app había dejado
  * de seleccionar. Si no funcionó se sigue en Reshape, para repetir el trazo.
  */
-function runReshape(linea) {
+async function runReshape(linea) {
+  store.clearPendingReshape();
   try {
-    const { redibujados, intactos } = applyReshape({
-      ...linea,
-      tolerance: pixelsToDegrees(RESHAPE_TOUCH_PX),
-    });
+    const trazo = { ...linea, tolerance: pixelsToDegrees(RESHAPE_TOUCH_PX) };
+    const { redibujados, intactos, cambios } = applyReshape(trazo);
     if (redibujados === 0) {
       showBanner(
         'Nothing was reshaped: the line has to start and end on the outline, or cross it twice. Draw it again, or go back to Select to choose another feature.',
         'warn',
       );
-    } else {
-      if (store.getState().tool === 'reshape') store.setTool('select');
-      showBanner(
-        `${redibujados} feature(s) reshaped${intactos ? `; ${intactos} left alone (the line did not cross them)` : ''}.`,
-        'info',
-      );
+      return;
     }
+    if (store.getState().tool === 'reshape') store.setTool('select');
+    const { vecinos, cubiertos } = await settleNeighbours(cambios, trazo);
+    const partes = [`${redibujados} feature(s) reshaped.`];
+    if (intactos) partes.push(`${intactos} left alone: the line did not cross them.`);
+    if (vecinos) partes.push(`${vecinos} neighbouring polygon(s) adjusted to the new outline.`);
+    if (cubiertos) partes.push(`${cubiertos} polygon(s) lie entirely under the new outline and were left as they are.`);
+    showBanner(partes.join(' '), 'info');
   } catch (err) {
     showBanner(err.message, 'warn');
-  } finally {
-    store.clearPendingReshape();
   }
 }
 
@@ -8286,11 +8285,11 @@ function renderToolbar() {
   $('t-delete').classList.toggle('hidden', !haySeleccion);
 
   /*
-   * Snap y Follow trace solo ayudan mientras se traza una línea o un
-   * polígono: fuera de eso no hay nada que ajustar y sólo estorbarían entre
-   * Deshacer/Rehacer y el resto de acciones de esquina.
+   * Snap y Follow trace, a la vista con cualquier herramienta que trace, desde
+   * que se elige: hay que poder decidirlos antes del primer punto, y en una
+   * tablet no hay otra forma de cambiarlos.
    */
-  const editandoFeature = hasDraft && (s.draft.kind === 'line' || s.draft.kind === 'polygon');
+  const editandoFeature = ['line', 'polygon', 'hole', 'cut', 'reshape'].includes(s.tool);
   $('sep-snap').classList.toggle('hidden', !editandoFeature);
   $('t-snap').classList.toggle('hidden', !editandoFeature);
   $('t-trace').classList.toggle('hidden', !editandoFeature);

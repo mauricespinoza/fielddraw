@@ -6,6 +6,7 @@ import {
   splitLine,
   splitPolygon,
   unionPolygons,
+  yieldTo,
 } from './geometryOps.js';
 import { confirmTopology } from './topology.js';
 import { reshapeGeometry } from './reshape.js';
@@ -178,7 +179,8 @@ export async function applyHole(hole) {
  *
  * @param {{coords: Array, tolerance?: number}} linea `tolerance`: ver
  *   `reshapeGeometry`
- * @returns {{redibujados: number, intactos: number}}
+ * @returns {{redibujados: number, intactos: number, cambios: Array}} `cambios`:
+ *   los contornos redibujados, para `settleNeighbours`
  */
 export function applyReshape(linea) {
   const st = store.getState();
@@ -193,11 +195,13 @@ export function applyReshape(linea) {
 
   const ids = new Set(st.selection);
   let redibujados = 0;
+  const cambios = [];
   const features = store.workingFeatures().map((f) => {
     if (!ids.has(f.properties.id)) return f;
     const geometry = reshapeGeometry(f.geometry, linea.coords, linea.tolerance);
     if (!geometry) return f;
     redibujados++;
+    if (isPolygonal(geometry)) cambios.push({ antes: f.geometry, despues: geometry });
     return { ...f, geometry };
   });
 
@@ -205,7 +209,123 @@ export function applyReshape(linea) {
     store.pushHistory();
     store.setFeatures(features);
   }
-  return { redibujados, intactos: st.selection.length - redibujados };
+  return { redibujados, intactos: st.selection.length - redibujados, cambios };
+}
+
+const isPolygonal = (g) => !!g && (g.type === 'Polygon' || g.type === 'MultiPolygon');
+
+function bboxOfPolygon(g) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const p of g.type === 'Polygon' ? [g.coordinates] : g.coordinates) {
+    for (const [x, y] of p[0]) {
+      b[0] = Math.min(b[0], x);
+      b[1] = Math.min(b[1], y);
+      b[2] = Math.max(b[2], x);
+      b[3] = Math.max(b[3], y);
+    }
+  }
+  return b;
+}
+
+/** Área plana, respecto de un origen cercano para no perder decimales. */
+function planeArea(g, [ox, oy]) {
+  let total = 0;
+  for (const p of g.type === 'Polygon' ? [g.coordinates] : g.coordinates) {
+    p.forEach((r, i) => {
+      let s = 0;
+      for (let k = 1; k < r.length; k++) {
+        s += (r[k - 1][0] - ox) * (r[k][1] - oy) - (r[k][0] - ox) * (r[k - 1][1] - oy);
+      }
+      total += (i ? -1 : 1) * Math.abs(s / 2);
+    });
+  }
+  return total;
+}
+
+/**
+ * Después de un Reshape, acomoda los polígonos VECINOS al contorno nuevo.
+ *
+ * En un mapa geológico el borde de una unidad es también el de la de al lado.
+ * Redibujar solo una la dejaba metida debajo de su vecina —que se pinta encima
+ * y tapa el cambio, como si no hubiera pasado nada— o abría un hueco entre las
+ * dos. Va con la edición topológica, igual que mover un nodo compartido.
+ *
+ * - Si el tramo redibujado era el contacto con UN vecino, la misma línea lo
+ *   redibuja a él: gana lo que el otro pierde, o al revés.
+ * - Si el polígono creció sobre varios, cada uno cede lo que quedó cubierto.
+ * - Si se encogió ante varios no hay forma de saber de quién es lo que soltó:
+ *   queda libre.
+ *
+ * Entra en el mismo paso de Deshacer que el Reshape.
+ *
+ * @returns {Promise<{vecinos: number, cubiertos: number}>} `cubiertos`: los que
+ *   habrían desaparecido enteros, y se dejan como estaban
+ */
+export async function settleNeighbours(cambios, linea) {
+  const st = store.getState();
+  const nada = { vecinos: 0, cubiertos: 0 };
+  if (!st.topoEdit || !cambios.length) return nada;
+  const lista = store.workingFeatures();
+  const elegidos = new Set(st.selection);
+  const visibles = new Set(store.pickableFeatures().map((f) => f.properties.id));
+  const vecinos = store
+    .unlockedFeatures()
+    .filter((f) => isPolygonal(f.geometry) && !elegidos.has(f.properties.id) && visibles.has(f.properties.id));
+
+  const nuevas = new Map(); // id → geometrías; la primera es la del elemento
+  const actual = (f) => (nuevas.has(f.properties.id) ? nuevas.get(f.properties.id)[0] : f.geometry);
+  let cubiertos = 0;
+  for (const { antes, despues } of cambios) {
+    const a = bboxOfPolygon(antes);
+    const d = bboxOfPolygon(despues);
+    const caja = [Math.min(a[0], d[0]), Math.min(a[1], d[1]), Math.max(a[2], d[2]), Math.max(a[3], d[3])];
+    const cerca = vecinos.filter((f) => {
+      const b = bboxOfPolygon(actual(f));
+      return b[0] <= caja[2] && b[2] >= caja[0] && b[1] <= caja[3] && b[3] >= caja[1];
+    });
+    const gano = planeArea(despues, caja) - planeArea(antes, caja);
+
+    // El contacto con un solo vecino: lo que uno gana es justo lo que cede el otro.
+    let resuelto = false;
+    for (const f of cerca) {
+      const g = actual(f);
+      const out = reshapeGeometry(g, linea.coords, linea.tolerance);
+      if (!out) continue;
+      const cedio = planeArea(g, caja) - planeArea(out, caja);
+      if (Math.abs(cedio - gano) > Math.abs(gano) * 1e-6) continue;
+      nuevas.set(f.properties.id, [out, ...(nuevas.get(f.properties.id) || []).slice(1)]);
+      resuelto = true;
+      break;
+    }
+    if (resuelto) continue;
+
+    for (const f of cerca) {
+      const g = actual(f);
+      const piezas = await yieldTo(g, antes, despues);
+      if (!piezas) continue;
+      if (!piezas.length) {
+        cubiertos++;
+        continue;
+      }
+      const resto = (nuevas.get(f.properties.id) || []).slice(1);
+      nuevas.set(
+        f.properties.id,
+        g.type === 'MultiPolygon'
+          ? [{ type: 'MultiPolygon', coordinates: piezas.map((p) => p.coordinates) }, ...resto]
+          : [...piezas, ...resto],
+      );
+    }
+  }
+  // Mientras se calculaba se pudo deshacer o cerrar la capa.
+  if (!nuevas.size || store.workingFeatures() !== lista) return { ...nada, cubiertos };
+  store.setFeatures(
+    lista.flatMap((f) => {
+      const gs = nuevas.get(f.properties.id);
+      if (!gs) return [f];
+      return [{ ...f, geometry: gs[0] }, ...gs.slice(1).map((g) => store.derivedFeature(f, g))];
+    }),
+  );
+  return { vecinos: nuevas.size, cubiertos };
 }
 
 /**

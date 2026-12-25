@@ -780,7 +780,10 @@ export function setTool(tool) {
   if (state.draft) {
     // Cambiar de herramienta cierra lo abierto, como en QGIS; los borradores
     // que son una instrucción y no un elemento se descartan.
-    if (TRANSIENT_KINDS.has(state.draft.kind)) cancelDraft();
+    // Reshape sí se aplica al volver a Elegir: es como se sale de él, y perder
+    // la línea ahí parecía que la herramienta no funcionara.
+    const aplicar = state.draft.kind === 'reshape' && tool === 'select' && state.draft.coords.length > 1;
+    if (TRANSIENT_KINDS.has(state.draft.kind) && !aplicar) cancelDraft();
     else finishDraft();
   }
   // La selección sobrevive al pasar a Vértices, Cortar, Reshape o a extender
