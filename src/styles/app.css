@@ -1056,6 +1056,11 @@ body,
   margin-left: calc(var(--depth, 0) * 14px);
 }
 
+/* Una capa de medidas propia cuelga de «Dips». */
+.layer-panel li.layer-dips-own {
+  --depth: 1;
+}
+
 /* Cabecera de un grupo de capas, como las carpetas del panel de QGIS. */
 .layer-panel li.layer-qgroup {
   padding: 4px 6px;
@@ -4851,6 +4856,54 @@ a.link-pill {
   flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
+}
+
+/* Dónde guardar un plano promedio. */
+.average-dialog {
+  width: 420px;
+}
+
+.average-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.average-field.hidden {
+  display: none;
+}
+
+.average-field select,
+.average-field input {
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 16px;
+}
+
+.average-field option,
+.average-field optgroup {
+  background: var(--panel-solid);
+  color: var(--text);
+}
+
+.average-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  margin-bottom: 12px;
+}
+
+.average-check input {
+  width: 20px;
+  height: 20px;
 }
 
 /* ---------- rumbo y manteo de un dato manual ---------- */

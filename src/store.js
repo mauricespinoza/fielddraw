@@ -23,6 +23,7 @@ import {
   sameSource,
   startWorking,
 } from './layerEdit.js';
+import { acceptsMeasurements, averageRow } from './averageTarget.js';
 import { isNeutral, sanitizeAdjust, sanitizeAdjustMap } from './rasterAdjust.js';
 import { adoptStrabo } from './strabo/adopt.js';
 import {
@@ -106,6 +107,52 @@ export const DRAWING_LAYERS = [
 ];
 
 export const DRAWING_KINDS = new Set(DRAWING_LAYERS.map((l) => l.kind));
+
+/**
+ * CAPAS DE MEDIDAS DEL USUARIO
+ *
+ * Además de «Dips (measurements)», el dibujo puede tener capas de medidas con
+ * nombre propio (la de los promedios, por ejemplo). Sus elementos son medidas
+ * del dibujo como cualquier otra —mismas herramientas, mismo proyecto, misma
+ * exportación— y llevan la marca `dipLayer` (clave) y `dipLayerName`.
+ *
+ * La fila del panel SALE de esas marcas: existe mientras haya una medida que
+ * la lleve. Así deshacer, abrir un proyecto o borrar la última medida dejan
+ * el panel como corresponde sin que cada operación tenga que acordarse.
+ */
+export const DIP_LAYER_KIND = 'dip-layer';
+export const dipLayerId = (key) => `dips:${key}`;
+
+const dipLayerOf = (f) => (f.properties.geomKind === 'measurement' && f.properties.dipLayer) || null;
+
+/** `layers` con las filas de medidas que piden los elementos; el mismo array si nada cambia. */
+function withDipLayers(features, layers) {
+  const nombres = new Map();
+  for (const f of features) {
+    const k = dipLayerOf(f);
+    if (k && !nombres.has(k)) nombres.set(k, f.properties.dipLayerName || 'Measurements');
+  }
+  const previas = layers.filter((l) => l.kind === DIP_LAYER_KIND);
+  if (
+    previas.length === nombres.size &&
+    previas.every((l) => nombres.get(l.dipLayer) === l.label)
+  ) {
+    return layers;
+  }
+  const porClave = new Map(previas.map((l) => [l.dipLayer, l]));
+  const filas = [...nombres].map(([k, label]) => ({
+    visible: true,
+    opacity: 1,
+    ...porClave.get(k),
+    id: dipLayerId(k),
+    kind: DIP_LAYER_KIND,
+    dipLayer: k,
+    label,
+  }));
+  const resto = layers.filter((l) => l.kind !== DIP_LAYER_KIND);
+  const at = resto.findIndex((l) => l.kind === 'dips') + 1;
+  return [...resto.slice(0, at), ...filas, ...resto.slice(at)];
+}
 
 /** Dónde entra una capa nueva: justo debajo del dibujo propio, sin taparlo. */
 function belowDrawing(layers) {
@@ -587,6 +634,7 @@ function restoreSnapshot(snapshot) {
   else if (snapshot.importedLayer) {
     // Solo los datos: el nombre y el estilo pudieron cambiar después.
     patch = { imported: withLayerData(snapshot.importedLayer) };
+    if (snapshot.features) patch.features = snapshot.features;
   } else patch = { ...snapshot };
   return { ...patch, draft: null, selection: [] };
 }
@@ -596,7 +644,10 @@ function mirrorOf(snapshot) {
   if (Array.isArray(snapshot)) return workingFeatures();
   if (snapshot.importedLayer) {
     const capa = state.imported.find((l) => l.id === snapshot.importedLayer.id);
-    return { importedLayer: capa || snapshot.importedLayer };
+    return {
+      importedLayer: capa || snapshot.importedLayer,
+      ...(snapshot.features ? { features: state.features } : {}),
+    };
   }
   return snapshotOf(Object.keys(snapshot));
 }
@@ -715,8 +766,13 @@ let queued = null;
 const MAX_ROUNDS = 24;
 
 function set(patch) {
-  const next = typeof patch === 'function' ? patch(state) : patch;
+  let next = typeof patch === 'function' ? patch(state) : patch;
   if (!next) return;
+  if (next.features || next.layers) {
+    const layers = next.layers || state.layers;
+    const conMedidas = withDipLayers(next.features || state.features, layers);
+    if (conMedidas !== layers) next = { ...next, layers: conMedidas };
+  }
   const keys = Object.keys(next);
   const dirty = keys.filter((k) => next[k] !== state[k]);
   if (dirty.length === 0) return;
@@ -1758,6 +1814,7 @@ export function createMeasurement({
   line,
   rating,
   removeIds = [],
+  dipLayer = null,
 }) {
   const id = newId();
   const rumbo = norm360(strike);
@@ -1797,6 +1854,8 @@ export function createMeasurement({
       note,
       ...(unit ? { unitId: unit.id, unit: unit.name, code: unit.code } : {}),
       ...quality,
+      // `{key, name}` de una capa de medidas propia; sin él, va a la de siempre.
+      ...(dipLayer ? { dipLayer: dipLayer.key, dipLayerName: dipLayer.name } : {}),
       createdAt: Date.now(),
     },
     geometry: { type: 'Point', coordinates: [lngLat[0], lngLat[1]] },
@@ -1853,6 +1912,124 @@ export function createMeasurement({
     measurePlace: null,
   });
   return feature;
+}
+
+/** Lo que hay que encender para que una capa se vea: ella y sus grupos. */
+function showLayerPatch(id) {
+  const fila = state.layers.find((l) => l.id === id);
+  if (!fila) return {};
+  const apagados = new Set(
+    (fila.groupId ? groupChain(fila.groupId, state.layerGroups) : [])
+      .filter((g) => g.visible === false)
+      .map((g) => g.id),
+  );
+  return {
+    layers: fila.visible ? state.layers : state.layers.map((l) => (l === fila ? { ...l, visible: true } : l)),
+    layerGroups: apagados.size
+      ? state.layerGroups.map((g) => (apagados.has(g.id) ? { ...g, visible: true } : g))
+      : state.layerGroups,
+  };
+}
+
+/** Las capas donde se puede guardar un plano promedio, además de una nueva. */
+export function averageTargets() {
+  return {
+    drawing: state.layers.filter((l) => l.kind === 'dips' || l.kind === DIP_LAYER_KIND),
+    imported: state.layers.filter(
+      (l) => l.kind === 'imported' && acceptsMeasurements(state.imported.find((x) => x.id === l.id)),
+    ),
+  };
+}
+
+/**
+ * Guarda un plano promedio (`averageMeasurements`) donde se eligió.
+ *
+ * `target` es `{newLayer: nombre}` o `{layerId}`. Los datos fuente que se
+ * pidan quitar van en el mismo paso de historial; los de un dataset de
+ * StraboSpot con el candado cerrado se quedan.
+ *
+ * @returns {null|{layerId: string, label: string, imported: boolean, removed: number}} null si
+ *   la capa elegida ya no existe
+ */
+export function saveAverage(avg, target, { removeSources = false } = {}) {
+  finishLayerEdit();
+  const cerrados = lockedStraboKeys();
+  const fuente = new Set(removeSources ? avg.sourceIds : []);
+  const removeIds = state.features
+    .filter((f) => fuente.has(f.properties.id) && !isLockedFeature(f, cerrados))
+    .map((f) => f.properties.id);
+
+  const fila = target.layerId ? state.layers.find((l) => l.id === target.layerId) : null;
+  if (target.layerId && !fila) return null;
+
+  if (fila && fila.kind === 'imported') {
+    const capa = state.imported.find((l) => l.id === fila.id);
+    if (!acceptsMeasurements(capa)) return null;
+    const unidad = state.units.find((u) => u.id === avg.unitId);
+    const nuevo = newWorking({ type: 'Point', coordinates: [...avg.lngLat] }, fieldsOf(capa));
+    Object.assign(
+      nuevo.src.properties,
+      averageRow(capa, { ...avg, unit: unidad && unidad.name, code: unidad && unidad.code }),
+    );
+    const editada = commitWorking(capa, capa, [...startWorking(capa), nuevo]);
+    const quitar = new Set(removeIds);
+    pushHistorySnapshot({ importedLayer: capa, ...(quitar.size ? { features: state.features } : {}) });
+    set({
+      imported: withLayerData(editada),
+      ...(quitar.size ? { features: state.features.filter((f) => !quitar.has(f.properties.id)) } : {}),
+      selection: [],
+      ...showLayerPatch(fila.id),
+    });
+    return { layerId: fila.id, label: fila.label, imported: true, removed: quitar.size };
+  }
+
+  let dipLayer = null;
+  if (!fila) dipLayer = { key: newId(), name: cleanLayerName(target.newLayer) || 'Averages' };
+  else if (fila.kind === DIP_LAYER_KIND) dipLayer = { key: fila.dipLayer, name: fila.label };
+  createMeasurement({
+    lngLat: avg.lngLat,
+    strike: avg.strike,
+    dip: avg.dip,
+    type: avg.type,
+    overturned: avg.overturned,
+    faultSense: avg.faultSense,
+    unitId: avg.unitId,
+    line: null,
+    method: 'average',
+    note: avg.notes,
+    quality: { avgN: avg.n, avgStrikeSd: avg.strikeSd, avgDipSd: avg.dipSd },
+    removeIds,
+    dipLayer,
+  });
+  if (fila) set(showLayerPatch(fila.id));
+  return {
+    layerId: fila ? fila.id : dipLayerId(dipLayer.key),
+    label: fila ? fila.label : dipLayer.name,
+    imported: false,
+    removed: removeIds.length,
+  };
+}
+
+const cleanLayerName = (name) => String(name || '').trim().slice(0, 200);
+
+/** Cambia el nombre de una capa de medidas propia. Se puede deshacer. */
+export function renameDipLayer(key, name) {
+  const n = cleanLayerName(name);
+  if (!n) return;
+  finishLayerEdit();
+  pushHistory();
+  set({
+    features: state.features.map((f) =>
+      dipLayerOf(f) === key ? { ...f, properties: { ...f.properties, dipLayerName: n } } : f,
+    ),
+  });
+}
+
+/** Quita una capa de medidas propia, con sus medidas. Se puede deshacer. */
+export function removeDipLayer(key) {
+  finishLayerEdit();
+  pushHistory();
+  set({ features: state.features.filter((f) => dipLayerOf(f) !== key), selection: [] });
 }
 
 /* ---------- puntos de control ---------- */
@@ -2683,7 +2860,7 @@ export function currentSettings() {
 
 /** Visibilidad y opacidad de las capas propias y de las importadas (GeoPackage). */
 export function currentLayerState() {
-  const propias = new Set([...DRAWING_KINDS, 'contours', 'hillshade', 'basemap', 'imported']);
+  const propias = new Set([...DRAWING_KINDS, DIP_LAYER_KIND, 'contours', 'hillshade', 'basemap', 'imported']);
   const filas = state.layers
     .filter((l) => propias.has(l.kind))
     .map((l) => {
@@ -2847,6 +3024,9 @@ export function loadProject({
     // es exactamente lo que ese proyecto quería decir.
     const viejo = saved.get('geology');
     if (viejo) for (const l of DRAWING_LAYERS) if (!saved.has(l.id)) saved.set(l.id, viejo);
+    // Las filas de medidas propias salen de los elementos: tienen que estar
+    // antes de ponerles la visibilidad guardada.
+    patch.layers = withDipLayers(patch.features, patch.layers);
     patch.layers = patch.layers.map((l) => {
       const s = saved.get(l.id);
       if (!s) return l;
@@ -3130,13 +3310,30 @@ export function unlockedFeatures() {
   return state.features.filter((f) => !isLockedFeature(f, locked));
 }
 
-/** Lo que se ve: todo menos los datasets apagados con el ojo. */
+/**
+ * Claves de las capas de medidas apagadas; `''` es «Dips (measurements)».
+ *
+ * Todas las medidas comparten capas en el mapa, así que con capas propias la
+ * de siempre ya no se apaga allí —se llevaría a las demás— sino aquí,
+ * quitando sus elementos. Sin capas propias no hace falta y no se toca.
+ */
+export function hiddenDipLayers() {
+  const propias = state.layers.filter((l) => l.kind === DIP_LAYER_KIND);
+  if (propias.length === 0) return new Set();
+  const out = new Set(propias.filter((l) => !l.visible).map((l) => l.dipLayer));
+  if (state.layers.some((l) => l.kind === 'dips' && !l.visible)) out.add('');
+  return out;
+}
+
+/** Lo que se ve: todo menos los datasets y las capas de medidas apagados. */
 export function visibleFeatures() {
   const hidden = hiddenStraboKeys();
-  if (hidden.size === 0) return state.features;
+  const medidas = hiddenDipLayers();
+  if (hidden.size === 0 && medidas.size === 0) return state.features;
   return state.features.filter((f) => {
     const k = keyOf(f);
-    return !k || !hidden.has(k);
+    if (k && hidden.has(k)) return false;
+    return f.properties.geomKind !== 'measurement' || !medidas.has(dipLayerOf(f) || '');
   });
 }
 
@@ -4032,12 +4229,6 @@ export function startLayerEdit(id) {
   if (!capa) return false;
   if (state.draft) setTool('navigate');
   const layerEdit = { id, base: capa, past, future };
-  const fila = state.layers.find((l) => l.id === id);
-  const apagados = new Set(
-    (fila && fila.groupId ? groupChain(fila.groupId, state.layerGroups) : [])
-      .filter((g) => g.visible === false)
-      .map((g) => g.id),
-  );
   past = [];
   future = [];
   set({
@@ -4049,10 +4240,7 @@ export function startLayerEdit(id) {
     pendingDip: null,
     tool: 'select',
     // Editar a ciegas no sirve: se enciende ella y los grupos que la tapan.
-    layers: state.layers.map((l) => (l.id === id && !l.visible ? { ...l, visible: true } : l)),
-    layerGroups: apagados.size
-      ? state.layerGroups.map((g) => (apagados.has(g.id) ? { ...g, visible: true } : g))
-      : state.layerGroups,
+    ...showLayerPatch(id),
   });
   return true;
 }
