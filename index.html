@@ -2106,6 +2106,21 @@
       </form>
     </dialog>
 
+    <!-- Rumbo y manteo de un dato manual, recién puesto el punto en el mapa. -->
+    <dialog class="save-prompt dip-dialog" id="dip-dialog" aria-labelledby="dip-dialog-title">
+      <form id="dip-dialog-form" novalidate>
+        <h3 id="dip-dialog-title">Strike and dip</h3>
+        <p id="dip-dialog-surface"></p>
+        <div class="dip-dialog-fields" id="dip-dialog-fields"></div>
+        <p class="hint" id="dip-dialog-hint"></p>
+        <p class="dip-dialog-error" id="dip-dialog-error" role="alert"></p>
+        <div class="save-prompt-actions">
+          <button type="button" class="pill" id="dip-dialog-cancel">Cancel</button>
+          <button type="submit" class="pill accent" id="dip-dialog-add">Add measurement</button>
+        </div>
+      </form>
+    </dialog>
+
     <!-- Listas del respaldo: historial de versiones y archivos de Drive. -->
     <dialog class="save-prompt list-dialog" id="list-dialog" aria-labelledby="list-dialog-title">
       <h3 id="list-dialog-title">Version history</h3>

@@ -317,8 +317,6 @@ const store = await import(BASE + 'store.js');
 // --- método manual: primero se elige DÓNDE va el dato ---
 store.setTool('measure');
 store.setMeasureMethod('manual');
-store.setManualStrike(120);
-store.setManualDip(35);
 ok('al entrar, Manual pregunta dónde va el dato', store.getState().measurePlace === null);
 {
   const antes = store.getState().measurePlaceNudge;
@@ -332,13 +330,27 @@ store.addVertex([-71.4, -37.2]);
 ok('esperando el GPS, el toque tampoco crea nada', store.getState().features.length === 0);
 store.setMeasurePlace('tap');
 store.addVertex([-71.4, -37.2]);
+ok('puesto el punto, se pide el rumbo y manteo', store.getState().pendingDip?.lngLat[0] === -71.4);
+ok('y todavía no hay medida', store.getState().features.length === 0);
+store.setPendingDip(null);
+ok('cancelar no deja nada', store.getState().features.length === 0);
+ok('y el próximo toque vuelve a poner el punto', store.getState().measurePlace === 'tap');
+ok('sin punto puesto no se crea nada', store.commitPendingDip({ strike: 10, dip: 10 }) === null);
+store.addVertex([-71.4, -37.2]);
+store.setTool('select');
+ok('cambiar de herramienta descarta el punto', store.getState().pendingDip === null);
+store.setTool('measure');
+store.setPendingDip({ lngLat: [-71.4, -37.2], quality: { gpsAccuracy: 4 } });
+store.commitPendingDip({ strike: 120, dip: 35 });
 {
   const fs = store.getState().features;
-  ok('un toque con brújula crea la medida', fs.length === 1);
+  ok('confirmar crea la medida', fs.length === 1);
+  ok('el cuadro queda cerrado', store.getState().pendingDip === null);
+  ok('conserva la precisión del GPS', fs[0].properties.gpsAccuracy === 4);
   const p = fs[0].properties;
   ok('la geometría es un punto', fs[0].geometry.type === 'Point');
   ok('se marca como medida', p.geomKind === 'measurement');
-  ok('toma el rumbo y el manteo de la paleta', p.strike === 120 && p.dip === 35);
+  ok('toma el rumbo y el manteo escritos', p.strike === 120 && p.dip === 35);
   ok('deriva la dirección de manteo', p.dipAzimuth === 210);
   ok('queda seleccionada para poder corregirla', store.getState().selection[0] === p.id);
   ok('no deja borrador abierto', store.getState().draft === null);
@@ -361,10 +373,11 @@ ok('un lugar desconocido no se acepta', store.getState().measurePlace === null);
 store.setTool('select');
 
 // El rumbo y el manteo tienen dominio propio: 400° y 120° no existen.
-store.setManualStrike(400);
-store.setManualDip(120);
-ok('el rumbo se normaliza a [0,360)', store.getState().manualStrike === 40);
-ok('el manteo se acota a [0,90]', store.getState().manualDip === 90);
+{
+  const p = store.createMeasurement({ lngLat: [-71.4, -37.2], strike: 400, dip: 120 }).properties;
+  ok('el rumbo se normaliza a [0,360)', p.strike === 40);
+  ok('el manteo se acota a [0,90]', p.dip === 90);
+}
 
 // --- tres puntos: se cierra solo al tercero ---
 store.clearFeatures();

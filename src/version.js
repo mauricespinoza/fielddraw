@@ -68,6 +68,12 @@ export const CHANGELOG = [
     ],
   },
   {
+    version: '1.12.0',
+    highlights: [
+      'Dip ▸ Manual asks for the strike and dip as soon as the point is on the map, by Tap or by GPS. The fields start empty, and Cancel leaves nothing on the map. RHR ⇄ Dip/Az switches the notation right there.',
+    ],
+  },
+  {
     version: '1.11.6',
     highlights: [
       'Select now takes a tap for a tap: with a finger or the Pencil, the small slip of the tip no longer turns it into a tiny lasso that misses what you pointed at. Dragging still draws the lasso.',
