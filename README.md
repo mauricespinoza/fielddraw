@@ -3750,7 +3750,7 @@ Las cinco cosas tienen prueba de regresión.
 
 El botón **About** de la fila superior abre un panel con la versión, el autor,
 el correo de contacto para reportar fallos y un resumen de qué hace cada
-herramienta, seguido del registro de cambios de las últimas versiones.
+herramienta, seguido del registro de cambios de las dos últimas versiones.
 
 Todo eso sale de `src/version.js`, que es la **única** fuente: quien publica una
 versión toca esa lista y el panel se dibuja solo. No es una sutileza de

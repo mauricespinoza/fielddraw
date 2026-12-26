@@ -1,5 +1,8 @@
 /** Inglés → español. `{}` es un hueco; ver i18n.js. */
 export default {
+"The target button of a row zooms to that feature and highlights it; Zoom to all frames everything the search found. Tapping a feature on the map finds its row.": "El botón de mira de una fila acerca a ese elemento y lo resalta; «Zoom a todo» encuadra lo que encontró la búsqueda. Tocar un elemento en el mapa ubica su fila.",
+"The new layer appears under Dips in Layers, with its own checkbox: hide the original measurements and keep the averages. It can be renamed or deleted, and travels with the project and the GeoPackage (column layer).": "La capa nueva aparece en Manteos, dentro de Capas, con su propia casilla: oculta las mediciones originales y deja los promedios. Se puede renombrar o eliminar, y viaja con el proyecto y el GeoPackage (columna layer).",
+"Deleting the original measurements is now a checkbox, off by default, and Cancel saves nothing.": "Eliminar las mediciones originales es ahora una casilla, desactivada por defecto, y Cancelar no guarda nada.",
 "Attribute table": "Tabla de atributos",
 "Attribute table of {}": "Tabla de atributos de {}",
 "Drag to resize": "Arrastra para cambiar el tamaño",
