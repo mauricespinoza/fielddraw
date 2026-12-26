@@ -28,6 +28,7 @@ import {
   requestOrientationPermission,
   startHeadingCapture,
 } from './deviceOrientation.js';
+import { preferredLang } from './i18n/i18n.js';
 import { downloadBlob } from './persistence.js';
 import { averageMeasurements } from './average.js';
 import { formatLat, formatLon, formatUTM, toUTM } from './utm.js';
@@ -129,6 +130,7 @@ export function initStereogramPanel({ message } = {}) {
   }
   setLassoMode(lassoMode);
   $('btn-stereo-average').addEventListener('click', createAverage);
+  wireAverageDialog();
 
   $('stereo-show-poles').addEventListener('change', (e) => {
     showPoles = e.target.checked;
@@ -400,10 +402,8 @@ function renderPlot() {
 }
 
 /**
- * Crea el plano promedio de lo que se está mirando —lo lassado si hay algo,
- * si no lo graficado— y pregunta si los datos originales se quitan. Todo en
- * un solo paso de historial: deshacer devuelve los originales y quita el
- * promedio juntos.
+ * Promedia lo que se está mirando —lo lassado si hay algo, si no lo
+ * graficado— y pregunta en qué capa se guarda y si se quitan los originales.
  */
 function createAverage() {
   const st = store.getState();
@@ -420,31 +420,106 @@ function createAverage() {
     );
     return;
   }
-  const quitar = confirm(
+  openAverageDialog(avg);
+}
+
+/* ---------- dónde se guarda el promedio ---------- */
+
+const NEW_LAYER = '__new__';
+/** El último destino elegido: quien promedia varios cúmulos los quiere juntos. */
+let lastTarget = NEW_LAYER;
+/** El promedio que espera a que se elija su capa. */
+let pendingAverage = null;
+
+function openAverageDialog(avg) {
+  pendingAverage = avg;
+  $('average-summary').textContent =
     `Average of ${avg.n} planes: ${formatStrikeDip(avg.strike, avg.dip)}` +
-      ` (SD strike ±${avg.strikeSd}°, dip ±${avg.dipSd}°).\n\n` +
-      'Delete the original measurements?\n\nOK = replace them with the average · Cancel = keep them and add the average.',
+    ` (SD strike ±${avg.strikeSd}°, dip ±${avg.dipSd}°).`;
+
+  const { drawing, imported } = store.averageTargets();
+  const sel = $('average-target');
+  const opcion = (value, text) => {
+    const o = document.createElement('option');
+    o.value = value;
+    o.textContent = text;
+    return o;
+  };
+  const grupo = (label, capas) => {
+    const g = document.createElement('optgroup');
+    g.label = label;
+    g.append(...capas.map((l) => opcion(l.id, l.label)));
+    return g;
+  };
+  sel.replaceChildren(opcion(NEW_LAYER, 'New layer…'), grupo('Drawing', drawing));
+  if (imported.length) sel.append(grupo('Imported layers', imported));
+  sel.value = lastTarget;
+  if (sel.selectedIndex < 0) sel.value = NEW_LAYER;
+
+  $('average-name').value = freeLayerName(drawing.map((l) => l.label));
+  $('average-remove').checked = false;
+  syncAverageDialog();
+  $('average-dialog').showModal();
+}
+
+/**
+ * «Averages», o «Averages 2», «Averages 3»… si ya hay una con ese nombre. Es
+ * un dato que queda en el proyecto, no un texto de la interfaz: el traductor
+ * no toca lo que hay en un campo, así que el idioma se elige aquí.
+ */
+function freeLayerName(usados) {
+  const base = preferredLang() === 'es' ? 'Promedios' : 'Averages';
+  let nombre = base;
+  for (let i = 2; usados.includes(nombre); i++) nombre = `${base} ${i}`;
+  return nombre;
+}
+
+function syncAverageDialog() {
+  const v = $('average-target').value;
+  $('average-name-row').classList.toggle('hidden', v !== NEW_LAYER);
+  const importada = store.averageTargets().imported.some((l) => l.id === v);
+  $('average-imported-note').classList.toggle('hidden', !importada);
+}
+
+function saveAverageFromDialog() {
+  const avg = pendingAverage;
+  const v = $('average-target').value;
+  $('average-dialog').close();
+  if (!avg) return;
+  const r = store.saveAverage(
+    avg,
+    v === NEW_LAYER ? { newLayer: $('average-name').value } : { layerId: v },
+    { removeSources: $('average-remove').checked },
   );
-  const f = store.createMeasurement({
-    lngLat: avg.lngLat,
-    strike: avg.strike,
-    dip: avg.dip,
-    type: avg.type,
-    overturned: avg.overturned,
-    faultSense: avg.faultSense,
-    unitId: avg.unitId,
-    line: null,
-    method: 'average',
-    note: avg.notes,
-    quality: { avgN: avg.n, avgStrikeSd: avg.strikeSd, avgDipSd: avg.dipSd },
-    removeIds: quitar ? avg.sourceIds : [],
-  });
+  if (!r) {
+    onMessage('That layer is no longer available. Choose another one.', 'warn');
+    return;
+  }
+  // Tras crear una capa, la siguiente vez se propone esa misma.
+  lastTarget = r.layerId;
   highlighted = new Set();
+  renderPlot();
   onMessage(
-    `Average plane ${formatStrikeDip(f.properties.strike, f.properties.dip)} created from ${avg.n} measurements` +
-      `${quitar ? ' (originals deleted — undo restores them)' : ''}.`,
+    `Average plane ${formatStrikeDip(avg.strike, avg.dip)} saved in “${r.label}”` +
+      `${r.removed ? ' (originals deleted — undo restores them)' : ''}.`,
     'info',
   );
+}
+
+function wireAverageDialog() {
+  const dlg = $('average-dialog');
+  $('average-target').addEventListener('change', () => {
+    syncAverageDialog();
+    if ($('average-target').value === NEW_LAYER) $('average-name').select();
+  });
+  $('average-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    saveAverageFromDialog();
+  });
+  $('average-cancel').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('close', () => {
+    pendingAverage = null;
+  });
 }
 
 function clearHighlight() {

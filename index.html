@@ -88,6 +88,7 @@
     <link rel="modulepreload" href="./src/areaCache.js" />
     <link rel="modulepreload" href="./src/attrs.js" />
     <link rel="modulepreload" href="./src/average.js" />
+    <link rel="modulepreload" href="./src/averageTarget.js" />
     <link rel="modulepreload" href="./src/basemaps.js" />
     <link rel="modulepreload" href="./src/compact.js" />
     <link rel="modulepreload" href="./src/compassCheck.js" />
@@ -224,7 +225,7 @@
       <div class="splash-card">
         <img class="splash-icon" src="./icons/favicon.svg" width="112" height="112" alt="" />
         <div class="splash-name"><span class="brand-name-a">Field</span><span class="brand-name-b">Draw</span></div>
-        <div class="splash-version" id="splash-version">v1.11.6</div>
+        <div class="splash-version" id="splash-version">v1.12.0</div>
         <div class="splash-bar" aria-hidden="true"><i></i></div>
       </div>
     </div>
@@ -2078,6 +2079,31 @@
         <button class="pill danger" id="save-prompt-discard">Don't save</button>
         <button class="pill" id="save-prompt-cancel">Cancel</button>
       </div>
+    </dialog>
+
+    <!-- Dónde se guarda el plano promedio (src/stereogramPanel.js). -->
+    <dialog class="save-prompt average-dialog" id="average-dialog" aria-labelledby="average-dialog-title">
+      <form id="average-form">
+        <h3 id="average-dialog-title">Save average plane</h3>
+        <p id="average-summary"></p>
+        <label class="average-field">
+          <span>Save in</span>
+          <select id="average-target"></select>
+        </label>
+        <label class="average-field" id="average-name-row">
+          <span>Layer name</span>
+          <input type="text" id="average-name" maxlength="200" autocomplete="off" />
+        </label>
+        <p class="hint hidden" id="average-imported-note">It is added as a new row, filling the layer's own columns. To write it to the file, use ✎ and Save .gpkg.</p>
+        <label class="average-check">
+          <input type="checkbox" id="average-remove" />
+          <span>Delete the original measurements</span>
+        </label>
+        <div class="save-prompt-actions">
+          <button type="button" class="pill" id="average-cancel">Cancel</button>
+          <button type="submit" class="pill accent" id="average-save">Save average</button>
+        </div>
+      </form>
     </dialog>
 
     <!-- Listas del respaldo: historial de versiones y archivos de Drive. -->

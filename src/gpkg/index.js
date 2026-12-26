@@ -235,6 +235,8 @@ CREATE TABLE geol_points (
   line_input TEXT,
   -- Calidad del dato 1-5, la misma escala de StraboSpot.
   quality INTEGER,
+  -- La capa de medidas propia en la que está; vacío en la de siempre.
+  layer TEXT,
   created_at TEXT
 );
 `;
@@ -403,7 +405,7 @@ export async function exportGeoPackage(features, units, ornaments, controlPointS
           'type', 'strike', 'dip', 'dip_dir', 'overturned', 'method',
           'strike_sd', 'dip_sd', 'rms_m', 'n_points', 'base_m', 'spread_m',
           'pole_sd', 'dem_source', 'unit', 'code', 'label', 'note', 'fault_sense',
-          'line_type', 'line_trend', 'line_plunge', 'rake', 'line_input', 'quality', 'created_at',
+          'line_type', 'line_trend', 'line_plunge', 'rake', 'line_input', 'quality', 'layer', 'created_at',
         ],
         /*
          * Los campos de calidad se exportan junto al dato y no solo se muestran
@@ -455,6 +457,7 @@ export async function exportGeoPackage(features, units, ornaments, controlPointS
           Number.isFinite(p.rake) ? p.rake : null,
           Number.isFinite(p.lineTrend) ? p.lineInput || 'trend' : null,
           Number.isFinite(p.quality) ? p.quality : null,
+          p.dipLayerName || null,
         ],
         qml: buildPointQML(tiposMedidos, {
           horizontalMax: HORIZONTAL_DIP_MAX,

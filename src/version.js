@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.11.6';
+export const APP_VERSION = '1.12.0';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,14 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.12.0',
+    highlights: [
+      'Create average plane (Stereogram) now asks where to save it: in a new layer with the name you choose, in Dips, in another layer of averages, or in an imported point layer that has strike and dip columns.',
+      'The new layer appears under Dips in Layers, with its own checkbox: hide the original measurements and keep the averages. It can be renamed or deleted, and travels with the project and the GeoPackage (column layer).',
+      'Deleting the original measurements is now a checkbox, off by default, and Cancel saves nothing.',
+    ],
+  },
   {
     version: '1.11.6',
     highlights: [

@@ -1630,7 +1630,9 @@ const layerRows = new Map();
 function layerRow(layer) {
   const li = document.createElement('li');
   if (layer.kind === 'imported') li.classList.add('layer-imported');
-  if (!store.DRAWING_KINDS.has(layer.kind)) li.dataset.item = `L:${layer.id}`;
+  const medidasPropias = layer.kind === store.DIP_LAYER_KIND;
+  if (medidasPropias) li.classList.add('layer-dips-own');
+  else if (!store.DRAWING_KINDS.has(layer.kind)) li.dataset.item = `L:${layer.id}`;
 
   const head = document.createElement('div');
   head.className = 'layer-head';
@@ -1692,6 +1694,37 @@ function layerRow(layer) {
       lock.setAttribute('aria-label', `${locked ? 'Unlock' : 'Lock'} ${l.label}`);
       lock.classList.toggle('active', !locked);
       name.textContent = locked ? l.label : `${l.label} · editing`;
+    };
+  }
+  if (medidasPropias) {
+    const ren = document.createElement('button');
+    ren.className = 'icon-btn';
+    ren.textContent = '✎';
+    ren.title = 'Rename this layer';
+    ren.addEventListener('click', () => {
+      const actual = store.getState().layers.find((x) => x.id === layer.id);
+      const n = window.prompt('Layer name:', actual ? actual.label : '');
+      if (n && n.trim()) store.renameDipLayer(layer.dipLayer, n);
+    });
+    const del = document.createElement('button');
+    del.className = 'icon-btn';
+    del.textContent = '✕';
+    del.title = 'Delete this layer and its measurements';
+    del.addEventListener('click', () => {
+      const s = store.getState();
+      const actual = s.layers.find((x) => x.id === layer.id);
+      const n = s.features.filter((f) => f.properties.dipLayer === layer.dipLayer).length;
+      if (actual && window.confirm(`Delete the layer “${actual.label}” and its ${n} measurement(s)?`)) {
+        store.removeDipLayer(layer.dipLayer);
+      }
+    });
+    move.append(ren, del);
+    sync = (l) => {
+      name.textContent = l.label;
+      name.title = l.label;
+      cb.setAttribute('aria-label', l.label);
+      ren.setAttribute('aria-label', `Rename ${l.label}`);
+      del.setAttribute('aria-label', `Delete ${l.label}`);
     };
   }
   let group = null;
@@ -1789,7 +1822,7 @@ function layerRow(layer) {
    * trazas encima, medidas al final. No es una preferencia — cualquier otro
    * orden esconde las trazas bajo el relleno de las unidades.
    */
-  const fijo = store.DRAWING_KINDS.has(layer.kind);
+  const fijo = store.DRAWING_KINDS.has(layer.kind) || medidasPropias;
   const ajuste = isRasterLayer(layer) ? adjustPanel(layer) : null;
   if (ajuste) move.appendChild(ajuste.button);
   let up = null;
@@ -1834,7 +1867,9 @@ function layerRow(layer) {
     opacity.append(flechas);
   }
 
-  li.append(head, opacity);
+  li.append(head);
+  // La opacidad de las medidas es una sola, la de «Dips».
+  if (!medidasPropias) li.append(opacity);
   if (ajuste) li.appendChild(ajuste.panel);
   return { li, cb, range, pct, up, down, sync, group };
 }
@@ -2001,8 +2036,8 @@ const LAYER_GROUPS = [
   // unidades son el fondo y los puntos de control, lo último que se dibuja.
   {
     title: null,
-    kinds: ['units', 'faults', 'dips', 'control-points'],
-    order: ['units', 'faults', 'dips', 'control-points'],
+    kinds: ['units', 'faults', 'dips', store.DIP_LAYER_KIND, 'control-points'],
+    order: ['units', 'faults', 'dips', store.DIP_LAYER_KIND, 'control-points'],
   },
   { title: 'StraboSpot', kinds: ['strabo'] },
   { title: 'Imported layers', kinds: ['imported'] },
@@ -2132,7 +2167,7 @@ function renderLayers() {
     let suyas = layers.filter((l) => g.kinds.includes(l.kind));
     if (suyas.length === 0) continue;
     if (g.order) {
-      suyas = g.order.map((k) => suyas.find((l) => l.kind === k)).filter(Boolean);
+      suyas = g.order.flatMap((k) => suyas.filter((l) => l.kind === k));
     }
     if (g.title) desired.push(g.nested ? basemapsHeader(g.title) : groupHeader(g.title));
     if (g.nested && basemapsCollapsed) continue;

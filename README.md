@@ -27,7 +27,7 @@ al código. Ver **Publicar y usar sin señal**.
 ## Pruebas
 
 ```bash
-for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average reshape dem structure shortcuts scale hole attrs split adopt layerEdit thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust qgis qgisEdit importKind i18n layerDrag; do node test/$f.test.mjs; done
+for f in logic draw stroke gpkg snapping edit vertex topology project ornaments strabo straboDatasets straboSync straboPush average averageTarget reshape dem structure shortcuts scale hole attrs split adopt layerEdit thickness section hiking planeTrace stereogram faultKin deviceOrientation geomag profile mapFrame zip geotiff geotiffImport utm shell view sourceDiff compact backup installHint rasterAdjust qgis qgisEdit importKind i18n layerDrag; do node test/$f.test.mjs; done
 ```
 
 1490 comprobaciones sin dependencias: simplificación, simbología, estilo, store,
@@ -1805,6 +1805,26 @@ exactamente igual, cerca de 0 es disperso en cualquier dirección — la misma
 cifra que usa la estadística de Fisher para decir qué tan apretado está un
 cúmulo, y viaja con el número por la misma razón que el resto de la app nunca
 da un promedio sin decir cuánto pesa.
+
+**Create average plane** promedia lo graficado —o lo lassado— y pregunta **en
+qué capa se guarda**:
+
+- **Capa nueva**, con el nombre que se le ponga. Es una capa del dibujo: sus
+  medidas son como las demás (perfil, espesor, StraboSpot, exportación) y su
+  fila cuelga de *Dips* con casilla propia, así que se pueden apagar los datos
+  originales y dejar solo los promedios. La fila sale de la marca `dipLayer` de
+  sus medidas: existe mientras haya alguna. En el GeoPackage el nombre va en la
+  columna `layer`.
+- **Una del dibujo que ya existe**: *Dips* u otra creada antes.
+- **Una importada de puntos** que tenga columnas numéricas de manteo y de rumbo
+  o dirección de manteo ([`src/averageTarget.js`](src/averageTarget.js)). Entra
+  como fila nueva y llena las columnas que reconoce; no agrega ninguna. Al
+  archivo pasa con ✎ y *Save .gpkg*. Si el estilo de QGIS clasifica por un tipo
+  que la capa no usa todavía, el punto queda guardado pero sin símbolo.
+
+Los datasets de StraboSpot no se ofrecen: lo guardado en el dibujo se añade a
+cualquiera de ellos al subir con ⬆. Quitar los datos originales es una casilla
+del mismo cuadro, y todo es un solo paso de deshacer.
 
 Va sobre **papel claro** aunque la aplicación sea oscura, por las dos razones que
 mandan aquí: en terreno, al sol, una malla de líneas finas claras sobre fondo

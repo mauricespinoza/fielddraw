@@ -219,6 +219,8 @@ function mlIdsFor(layer) {
     return [...ORNAMENT_HALO_LAYER_IDS, ...GEOLOGY_TRACE_LAYER_IDS, ...ORNAMENT_LAYER_IDS];
   }
   if (layer.kind === 'dips') return STRUCTURE_LAYER_IDS;
+  // Se pintan con las de «Dips»: lo que las apaga es `visibleFeatures`.
+  if (layer.kind === store.DIP_LAYER_KIND) return [];
   if (layer.kind === 'control-points') return CONTROL_POINT_LAYER_IDS;
   return [
     ...ORNAMENT_HALO_LAYER_IDS,
@@ -295,7 +297,10 @@ function applyLayerStack(map, layers) {
     for (const id of mlIdsFor(l)) {
       if (!map.getLayer(id)) continue;
       // Como en QGIS: una capa se ve si está marcada ella y todos sus grupos.
-      const visible = store.layerEffectiveVisible(l) || ALWAYS_VISIBLE.has(id);
+      const visible =
+        store.layerEffectiveVisible(l) ||
+        ALWAYS_VISIBLE.has(id) ||
+        (l.kind === 'dips' && layers.some((x) => x.kind === store.DIP_LAYER_KIND && x.visible));
       map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
       applyOpacity(map, id, l.opacity);
       if (l.kind === 'basemap' || l.kind === 'tiles') applyRasterAdjust(map, id, store.rasterAdjustOf(l.id));
@@ -439,7 +444,7 @@ export function createMapView({
 
   let ready = false;
   /** Qué datasets de StraboSpot estaban apagados la última vez que se pintó. */
-  let straboHiddenFirma = '';
+  let hiddenFirma = '';
   let preview = [];
   let lastInfoAt = 0;
 
@@ -4022,9 +4027,12 @@ export function createMapView({
      * volver a pintar aunque `features` no se haya movido.
      */
     if (store.changed('straboDatasets') || store.changed('layers')) {
-      const firma = [...store.hiddenStraboKeys()].sort().join('|');
-      if (firma !== straboHiddenFirma) {
-        straboHiddenFirma = firma;
+      const firma = [
+        ...[...store.hiddenStraboKeys()].map((k) => `s:${k}`),
+        ...[...store.hiddenDipLayers()].map((k) => `d:${k}`),
+      ].sort().join('|');
+      if (firma !== hiddenFirma) {
+        hiddenFirma = firma;
         if (!store.changed('features')) {
           syncGeology();
           syncUnitLabels();
