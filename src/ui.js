@@ -4853,7 +4853,7 @@ function aboutSection(parent, titulo) {
  */
 /** Cuántas versiones recientes traen el detalle completo de sus cambios;
  * las anteriores se resumen a una sola línea — ver la nota en `renderAbout`. */
-const ABOUT_DETAILED_RELEASES = 1;
+const ABOUT_DETAILED_RELEASES = 2;
 
 function renderAbout() {
   const body = $('about-body');
