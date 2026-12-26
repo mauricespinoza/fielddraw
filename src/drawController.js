@@ -447,7 +447,7 @@ export class DrawController {
       /* algunos navegadores rechazan la captura; el gesto igual funciona */
     }
     this.cb.onHover(null);
-    this.cb.onDragStart([obs.x, obs.y]);
+    this.cb.onDragStart([obs.x, obs.y], e.pointerType);
     this.cb.onDragMove(this.toLocal(e));
   }
 
@@ -861,7 +861,7 @@ export class DrawController {
     // libre ni cierre de elemento, solo agarrar y mover.
     if (dragTool) {
       this.gesture.dragging = true;
-      this.cb.onDragStart(p);
+      this.cb.onDragStart(p, e.pointerType);
       // Mantener pulsado sin mover abre el menú de propiedades.
       if (this.cb.onLongPress) {
         this.longPressTimer = setTimeout(() => {

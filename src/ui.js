@@ -3718,7 +3718,9 @@ export function openImportedAttrs(hit, screen) {
     // Las notas (Notes de StraboSpot) son párrafos: a ancho completo siempre.
     isLong: (k) => LONG_IMPORTED_KEY.test(k),
     // Se dice cuando el resalte no es fiable, en vez de dejar creer que lo es.
-    note: exact ? null : 'Imported layer · the highlight may be clipped',
+    note: exact
+      ? "Read-only · to select and edit it, turn on the layer's ✎ in Layers"
+      : 'Imported layer · the highlight may be clipped',
   });
 }
 

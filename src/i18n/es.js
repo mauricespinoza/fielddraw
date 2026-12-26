@@ -1,6 +1,7 @@
 /** Inglés → español. `{}` es un hueco; ver i18n.js. */
 export default {
 "Draw the new outline of the {} selected feature(s), with taps, strokes or both · then Done": "Traza el contorno nuevo de los {} elemento(s) seleccionados, con toques, trazos o ambos · luego Listo",
+"To select features of an imported layer, turn on its ✎ in Layers.": "Para seleccionar elementos de una capa importada, activa su ✎ en Capas.",
 "Hold a layer and drag it to move it up or down, or drop it on a group.": "Mantén apretada una capa y arrástrala para subirla o bajarla, o suéltala sobre un grupo.",
 "Expand {}": "Expandir {}",
 "Collapse {}": "Contraer {}",
@@ -589,6 +590,7 @@ export default {
 "Imported DEM": "DEM importado",
 "Imported from StraboSpot": "Importado de StraboSpot",
 "Imported from StraboSpot — mapped by someone else, not walked here": "Importado de StraboSpot — mapeado por otra persona",
+"Read-only · to select and edit it, turn on the layer's ✎ in Layers": "Solo lectura · para seleccionarlo y editarlo, activa el ✎ de su capa en Capas",
 "Imported layer · the highlight may be clipped": "Capa importada · el resaltado puede verse cortado",
 "Imported layers": "Capas importadas",
 "Imported layers could not be saved on this device; they will be gone when the app closes.": "Las capas importadas no se pudieron guardar en este dispositivo; se perderán al cerrar la app.",

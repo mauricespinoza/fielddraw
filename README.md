@@ -540,6 +540,9 @@ explican fallos que parecen aleatorios:
 regla:
 
 - **Un clic o un toque selecciona uno**, y reemplaza lo que hubiera.
+- **Sobre una capa importada que no se está editando**, el toque enseña sus
+  atributos y el lazo avisa de que hay que activar su ✎: esos elementos no
+  entran en la selección, que es la puerta de borrar, cortar y mover.
 - **Arrastrar dibuja un lazo** y se lleva todo lo que la forma **roce**: basta
   con que el trazo cruce el elemento o cubra un trozo de él. De fábrica el lazo
   es **a mano alzada** —se rodea con el dedo lo que interesa— y en *Ajustes ·
@@ -592,7 +595,9 @@ notan usándolo —arrastrar no desplazaba el mapa, el clic derecho no abría el
 menú, y cada clic alternaba la selección en vez de reemplazarla—. Vuelve sin
 ninguna de las tres, y lo que lo permite es que el umbral decide **al soltar**:
 
-- Hasta que el puntero no se corre unos pocos píxeles no hay lazo ni goma
+- Hasta que el puntero no se corre lo bastante —6 px con el ratón, 16 con el
+  dedo o el lápiz, 28 si el toque duró menos de un cuarto de segundo; ver
+  `isTapGesture` en `geom.js`— no hay lazo ni goma
   pintada, así que un clic con pulso sigue siendo un clic y se resuelve por la
   vía de siempre, con la tolerancia del dedo o la del ratón según qué tocó.
 - El botón derecho ni siquiera entra: el reparto de punteros lo aparta antes,
