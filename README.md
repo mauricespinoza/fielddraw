@@ -1578,7 +1578,7 @@ paleta:
 
 | Método | Gesto | De dónde sale el número |
 |---|---|---|
-| **Manual** | elegir **Tap** y tocar el mapa, o **GPS** | de tu brújula; los valores se escriben en la paleta y se corrigen en el menú de propiedades. Cada dato pregunta antes dónde va: en el toque o en la posición del GPS (con su precisión guardada en el dato) |
+| **Manual** | elegir **Tap** y tocar el mapa, o **GPS** | de tu brújula; cada dato pregunta antes dónde va —en el toque o en la posición del GPS, con su precisión guardada en el dato— y, puesto el punto, abre un cuadro para escribir rumbo y manteo. Se corrigen después en el menú de propiedades |
 | **Tres puntos** | tres toques sobre la misma superficie | el problema clásico: tres cotas del DEM definen un plano exacto |
 | **Ajuste a traza** | dibujar (o trazar a mano alzada) a lo largo del afloramiento | mínimos cuadrados sobre todos los nodos, muestreados en el DEM |
 | **Device** | apoyar el dorso del teléfono contra la roca y pulsar *Add measurement* | los sensores del propio teléfono, promediados mientras está apoyado; la medida se ancla en la posición del GPS |
@@ -1587,7 +1587,7 @@ paleta:
 ### Notación: Strike (RHR) o Dip/Azimuth
 
 En **Symbology → Strike and dip symbols → Plane notation** (o con el botón
-**RHR ⇄ Dip/Az** de la paleta, en el método manual) se elige cómo se teclean y
+**RHR ⇄ Dip/Az** del cuadro de rumbo y manteo, en el método manual) se elige cómo se teclean y
 se leen los planos en toda la app:
 
 | Notación | Se escribe | Ejemplo, el mismo plano |

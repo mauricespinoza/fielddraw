@@ -4853,6 +4853,46 @@ a.link-pill {
   justify-content: flex-end;
 }
 
+/* ---------- rumbo y manteo de un dato manual ---------- */
+
+/* Arriba y no al centro: en un teléfono el teclado tapa la mitad de abajo. */
+.dip-dialog {
+  width: min(340px, calc(100vw - 32px));
+  margin-top: calc(var(--safe-t) + 16px);
+}
+
+/* Más claro que el de siempre: detrás se ve dónde quedó el punto. */
+.dip-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.dip-dialog-fields {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.dip-dialog-fields .palette-number {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.dip-dialog-fields .palette-number input {
+  min-height: 44px;
+  font-size: 18px; /* iOS no hace zoom al enfocar con 16 px o más */
+}
+
+.dip-dialog .dip-dialog-error {
+  margin: 0 0 10px;
+  color: var(--danger);
+}
+
+.dip-dialog .dip-dialog-error:empty {
+  display: none;
+}
+
 /* ---------- prueba de la brújula (src/compassCheck.js) ---------- */
 
 /* Por encima de todo: la abren tanto el panel Device como la pestaña Compass

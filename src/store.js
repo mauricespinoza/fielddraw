@@ -324,6 +324,13 @@ let state = {
    * el dato: la interfaz lo usa para volver a enseñar la pregunta.
    */
   measurePlaceNudge: 0,
+  /**
+   * Dónde irá el dato manual que se está anotando: `{ lngLat, quality }`. Con
+   * el punto ya puesto —por toque o por GPS— se pregunta su rumbo y manteo;
+   * la medida no existe hasta confirmarlos (`commitPendingDip`), así que
+   * cancelar no deja nada que deshacer.
+   */
+  pendingDip: null,
   /** Superficie que se está midiendo: estratificación, foliación, diaclasa… */
   measureType: 'bedding',
   /** Estratos invertidos: cambia el símbolo, no el número. */
@@ -340,9 +347,6 @@ let state = {
    * estado válido y no solo el punto de partida.
    */
   measureUnit: null,
-  /** Valores de partida del método manual, que se editan tras colocarlo. */
-  manualStrike: 0,
-  manualDip: 30,
   /**
    * Cómo se leen y teclean los planos: `'rhr'` (rumbo/manteo) o `'dipdir'`
    * (manteo/dirección de manteo). Preferencia del dispositivo, no del
@@ -792,7 +796,7 @@ export function setTool(tool) {
     set({ selection: [] });
   }
   // Cada entrada a la herramienta de medir vuelve a preguntar dónde va el dato.
-  set({ tool, extendFrom, pendingControlPoint: null, measurePlace: null });
+  set({ tool, extendFrom, pendingControlPoint: null, measurePlace: null, pendingDip: null });
   return true;
 }
 
@@ -930,7 +934,7 @@ export function addVertex(p) {
 
   if (state.tool === 'measure') {
     // Con brújula no hay nada que muestrear: el toque solo dice dónde va la
-    // medida, y los números se escriben después en el menú de propiedades.
+    // medida, y enseguida se preguntan los números (ver `pendingDip`).
     if (state.measureMethod === 'manual') {
       // Antes de elegir Tap o GPS el toque no coloca nada: solo pide que se
       // elija. Así un toque para mirar el mapa no crea un dato sin querer.
@@ -938,12 +942,7 @@ export function addVertex(p) {
         set({ measurePlaceNudge: state.measurePlaceNudge + 1 });
         return;
       }
-      createMeasurement({
-        lngLat: p,
-        strike: state.manualStrike,
-        dip: state.manualDip,
-        method: 'manual',
-      });
+      setPendingDip({ lngLat: p });
       return;
     }
 
@@ -1637,7 +1636,7 @@ export function clearPendingCut() {
 /* ---------- medidas estructurales ---------- */
 
 export const setMeasureMethod = (measureMethod) =>
-  set({ measureMethod, draft: null, deviceReading: null, measurePlace: null });
+  set({ measureMethod, draft: null, deviceReading: null, measurePlace: null, pendingDip: null });
 /** `null` (preguntar), `'tap'` o `'gps'`: ver `measurePlace`. */
 export const setMeasurePlace = (place) =>
   set({ measurePlace: place === 'tap' || place === 'gps' ? place : null });
@@ -1648,8 +1647,22 @@ export const setMeasureFaultSense = (sense) =>
 export const setMeasureUnit = (measureUnit) => set({ measureUnit });
 /** La capa de aplicación publica aquí lo que van diciendo los sensores. */
 export const setDeviceReading = (deviceReading) => set({ deviceReading });
-export const setManualStrike = (manualStrike) => set({ manualStrike: norm360(manualStrike) });
-export const setManualDip = (manualDip) => set({ manualDip: clampDip(manualDip) });
+/** Fija (o descarta, con `null`) la posición del dato manual: ver `pendingDip`. */
+export function setPendingDip(pending) {
+  if (!pending) {
+    set({ pendingDip: null });
+    return;
+  }
+  const { lngLat, quality = {} } = pending;
+  if (!Array.isArray(lngLat) || !Number.isFinite(lngLat[0]) || !Number.isFinite(lngLat[1])) return;
+  set({ pendingDip: { lngLat: [lngLat[0], lngLat[1]], quality } });
+}
+/** Crea la medida en `pendingDip` con el rumbo (RHR) y manteo ya escritos. */
+export function commitPendingDip({ strike, dip }) {
+  const pending = state.pendingDip;
+  if (!pending) return null;
+  return createMeasurement({ ...pending, strike, dip, method: 'manual' });
+}
 export const setPlaneNotation = (n) => set({ planeNotation: guardarNotacion(n) });
 export const setMeasureLine = (measureLine) => set({ measureLine: !!measureLine });
 export const setManualTrend = (manualTrend) => set({ manualTrend: norm360(Number(manualTrend) || 0) });
@@ -1835,6 +1848,7 @@ export function createMeasurement({
     draft: null,
     selection: [id],
     pendingPlane: null,
+    pendingDip: null,
     tool: 'select',
     measurePlace: null,
   });
@@ -2898,6 +2912,7 @@ export function resetProject() {
     pendingPlane: null,
     planeTrace: null,
     pendingControlPoint: null,
+    pendingDip: null,
     measureUnit: null,
     controlPointUnit: null,
   });
@@ -4031,6 +4046,7 @@ export function startLayerEdit(id) {
     selection: [],
     extendFrom: null,
     pendingControlPoint: null,
+    pendingDip: null,
     tool: 'select',
     // Editar a ciegas no sirve: se enciende ella y los grupos que la tapan.
     layers: state.layers.map((l) => (l.id === id && !l.visible ? { ...l, visible: true } : l)),

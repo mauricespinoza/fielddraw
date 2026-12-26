@@ -3966,13 +3966,15 @@ export function createMapView({
   });
 
   /*
-   * Dónde caerá el punto de control que se está anotando. Es un marcador y no
+   * Dónde caerá el punto de control, o el dato manual de rumbo y manteo, que
+   * se está anotando. Es un marcador y no
    * un elemento del dibujo porque todavía no lo es: si se cancela, no hay
    * nada que borrar ni que deshacer.
    */
   let pendingCpMarker = null;
-  function syncPendingControlPoint() {
-    const pc = store.getState().pendingControlPoint;
+  function syncPendingPoint() {
+    const st = store.getState();
+    const pc = st.pendingControlPoint || st.pendingDip;
     if (!pc) {
       if (pendingCpMarker) pendingCpMarker.remove();
       pendingCpMarker = null;
@@ -3989,7 +3991,7 @@ export function createMapView({
     const capasAhora = store.getState().layers;
     const soloOpacidad = store.changed('layers') ? opacityOnlyChanges(capasAntes, capasAhora) : null;
     capasAntes = capasAhora;
-    if (store.changed('pendingControlPoint')) syncPendingControlPoint();
+    if (store.changed('pendingControlPoint') || store.changed('pendingDip')) syncPendingPoint();
     if (store.changed('demSet')) rebuildTerrainSource();
     if (store.changed('terrain3d') || store.changed('terrainExaggeration')) applyTerrain();
     if (store.changed('scaleLock')) applyScaleLock();
