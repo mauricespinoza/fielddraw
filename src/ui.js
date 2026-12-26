@@ -14,6 +14,7 @@ import {
   pixelMmFromDiagonal,
 } from './scale.js';
 import { closeAttrs, importedEntries, importedTitle, openAttrs } from './attrs.js';
+import { closeAttrTable, initAttrTable, isAttrTableOpen, openAttrTable, pickInTable, syncTableHighlight } from './attrTablePanel.js';
 import { COMPASS_DIP_SIGMA_DEG, COMPASS_STRIKE_SIGMA_DEG, MIN_ACROSS_STRIKE_M, measureThickness, snapAcrossStrike } from './thickness.js';
 import { initSectionPanel, renderSectionPanel, runSection } from './sectionPanel.js';
 import { buildSection } from './section.js';
@@ -1710,6 +1711,9 @@ function renderSymbology() {
 
 const layerRows = new Map();
 
+const TABLE_ICON =
+  '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" style="display:block;margin:auto"><path d="M3 5h18v14H3zM3 10h18M3 14.5h18M9 5v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+
 function layerRow(layer) {
   const li = document.createElement('li');
   if (layer.kind === 'imported') li.classList.add('layer-imported');
@@ -1856,6 +1860,13 @@ function layerRow(layer) {
       }
     };
     move.appendChild(wrap);
+    const tabla = document.createElement('button');
+    tabla.className = 'icon-btn';
+    tabla.innerHTML = TABLE_ICON;
+    tabla.title = 'Attribute table';
+    tabla.setAttribute('aria-label', `Attribute table of ${layer.label}`);
+    tabla.addEventListener('click', () => openAttrTable(layer.id));
+    move.appendChild(tabla);
     /*
      * Adoptar la capa. Va aquí y no en el menú de propiedades porque es una
      * operación sobre la CAPA entera, no sobre un elemento: lo que decide es
@@ -3750,6 +3761,8 @@ export function closeOverlays() {
   // El resalte solo tiene sentido mientras su recuadro está abierto; dejarlo
   // encendido marcaría un elemento del que ya no se está leyendo nada.
   if (mapBridge) mapBridge.clearForeignHighlight();
+  // Salvo el de la fila elegida en la tabla, que sigue abierta.
+  syncTableHighlight();
 }
 
 function mapRings(geometry, fn) {
@@ -3828,6 +3841,8 @@ const LONG_IMPORTED_KEY = /^(notes?|notas?|spot[ _]notes|observaci[oó]n(es)?|co
 /** Pulsación sostenida sobre una capa importada: sus campos, en solo lectura. */
 export function openImportedAttrs(hit, screen) {
   const { layer: capa, feature, exact } = hit;
+  // Con su tabla abierta, la respuesta al toque es la fila, no otro recuadro.
+  if (exact && pickInTable(capa.id, feature)) return;
   openAttrs({
     title: importedTitle(capa.label, feature),
     entries: importedEntries(feature),
@@ -3840,6 +3855,17 @@ export function openImportedAttrs(hit, screen) {
       ? "Read-only · to select and edit it, turn on the layer's ✎ in Layers"
       : 'Imported layer · the highlight may be clipped',
   });
+  if (!exact) return;
+  const acciones = document.createElement('div');
+  acciones.className = 'attrs-actions';
+  const tabla = document.createElement('button');
+  tabla.type = 'button';
+  tabla.className = 'pill';
+  tabla.textContent = 'Show in table';
+  tabla.addEventListener('click', () => openAttrTable(capa.id, feature));
+  acciones.append(tabla);
+  // Arriba, donde se ve sin recorrer una ficha de veinte columnas.
+  $('attrs-body').querySelector('.attrs-note').after(acciones);
 }
 
 /**
@@ -4692,6 +4718,10 @@ function handleEscape() {
   }
   if (s.selection.length) {
     store.clearSelection();
+    return;
+  }
+  if (isAttrTableOpen()) {
+    closeAttrTable();
     return;
   }
   if (s.tool !== 'navigate') store.setTool('navigate');
@@ -9273,7 +9303,14 @@ export function initUI() {
     openPanel,
     position: positionPropsMenu,
     adopt: adoptLayerInto,
+    openTable: openAttrTable,
     map: () => mapBridge && mapBridge.map,
+  });
+  initAttrTable({
+    message: showBanner,
+    closeOverlays,
+    highlight: (geometrias) => mapBridge && mapBridge.highlightGeometries(geometrias),
+    zoom: (geometrias, cubierto) => mapBridge && mapBridge.fitGeometries(geometrias, cubierto),
   });
 
   buildPalette();

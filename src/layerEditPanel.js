@@ -180,9 +180,14 @@ export function flushLayerAttributes() {
   if (errores.length) ui.message(`Not saved: ${errores.join('; ')}.`, 'warn');
 }
 
-function control(campo, valores, capa) {
-  const distintos = new Set(valores.map((v) => v ?? null)).size > 1;
-  const valor = distintos ? null : (valores[0] ?? null);
+let listas = 0;
+
+/**
+ * El control de una columna según su tipo, con su valor puesto. Lo comparten
+ * este recuadro y las celdas de la tabla (`attrTablePanel.js`). Si trae
+ * `listEl`, quien llama lo cuelga al lado.
+ */
+export function fieldControl(campo, valor, capa, distintos = false) {
   const familia = fieldFamily(campo.type);
   let el;
   if (familia === 'boolean') {
@@ -202,7 +207,7 @@ function control(campo, valores, capa) {
         // Los valores que ya usa la columna: en una carta la unidad tiene que
         // escribirse igual que las demás o el estilo no la reconoce.
         const lista = document.createElement('datalist');
-        lista.id = `le-dl-${campo.name.replace(/\W+/g, '_')}`;
+        lista.id = `le-dl-${++listas}`;
         for (const v of distinctValues(capa, campo.name)) lista.append(new Option('', v));
         el.setAttribute('list', lista.id);
         el.listEl = lista;
@@ -211,6 +216,12 @@ function control(campo, valores, capa) {
     el.value = texto;
     el.placeholder = distintos ? '(several values)' : '';
   }
+  return el;
+}
+
+function control(campo, valores, capa) {
+  const distintos = new Set(valores.map((v) => v ?? null)).size > 1;
+  const el = fieldControl(campo, distintos ? null : (valores[0] ?? null), capa, distintos);
   const anotar = () => pending.set(campo.name, { raw: el.value, type: campo.type });
   el.addEventListener('input', anotar);
   el.addEventListener('change', () => {
@@ -264,6 +275,7 @@ export function openLayerAttributes(screen) {
       ui.closeOverlays();
       store.setTool('vertices');
     }, 'pill'),
+    button('Table', () => ui.openTable(capa.id), 'pill'),
   );
   if (sel.some((f) => isMultipart(f.geometry))) {
     acciones.append(
@@ -343,7 +355,7 @@ export async function saveLayer(id) {
 
 /**
  * @param {object} deps `message`, `busy`, `closeOverlays`, `openPanel`,
- *   `position(menu, screen)`, `adopt(layer)` y `map()`
+ *   `position(menu, screen)`, `adopt(layer)`, `openTable(id)` y `map()`
  */
 export function initLayerEdit(deps) {
   ui = deps;
