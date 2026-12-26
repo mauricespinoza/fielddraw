@@ -3245,6 +3245,10 @@ export function createMapView({
 
   /** Marca en el mapa el elemento ajeno del que se están leyendo atributos. */
   function highlightForeign(geometry) {
+    highlightAll(geometry ? [geometry] : []);
+  }
+
+  function highlightAll(geometries) {
     if (!ready) return;
     if (store.getState().layerEdit) {
       syncLayerEditHighlight();
@@ -3252,11 +3256,37 @@ export function createMapView({
     }
     const src = map.getSource(PICK_SOURCE);
     if (!src) return;
-    src.setData(
-      geometry
-        ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry }] }
-        : EMPTY_FC,
-    );
+    src.setData({
+      type: 'FeatureCollection',
+      features: geometries.map((geometry) => ({ type: 'Feature', properties: {}, geometry })),
+    });
+  }
+
+  /**
+   * Encuadra unas geometrías en la parte del mapa que queda a la vista, con
+   * `top` y `bottom` píxeles cubiertos arriba y abajo. No aleja al ir a un punto, y con la
+   * escala fijada solo se desplaza: el candado manda sobre el zoom.
+   */
+  function fitGeometries(geometries, { top = 0, bottom = 0 } = {}) {
+    const coords = [];
+    const visit = (c) => (typeof c[0] === 'number' ? coords.push(c) : c.forEach(visit));
+    for (const g of geometries) if (g && g.coordinates) visit(g.coordinates);
+    const bounds = coordBounds(coords);
+    if (!ready || !bounds) return;
+    const { clientWidth: w, clientHeight: h } = map.getContainer();
+    // Siempre queda una franja libre, o MapLibre no encuadra nada.
+    const abajo = Math.min(bottom, h - 100);
+    const arriba = Math.min(top, h - abajo - 80);
+    if (store.getState().scaleLock) {
+      map.easeTo({ center: bounds.getCenter(), offset: [0, (arriba - abajo) / 2], duration: 700 });
+      return;
+    }
+    const margen = Math.min(60, w / 6, (h - arriba - abajo) / 5);
+    map.fitBounds(bounds, {
+      padding: { top: arriba + margen, left: margen, right: margen, bottom: abajo + margen },
+      maxZoom: Math.max(16, map.getZoom()),
+      duration: 700,
+    });
   }
 
   /**
@@ -4493,6 +4523,9 @@ export function createMapView({
     camera,
     /** Quita el resalte del elemento ajeno; lo llama la interfaz al cerrar. */
     clearForeignHighlight: () => highlightForeign(null),
+    /** Resalta varios elementos ajenos: las filas elegidas en la tabla. */
+    highlightGeometries: highlightAll,
+    fitGeometries,
     /**
      * Encuadra un conjunto de elementos del dibujo: lo usa abrir un proyecto,
      * para que la vista vaya a donde está lo que se acaba de cargar y no se

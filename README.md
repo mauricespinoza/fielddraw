@@ -467,6 +467,7 @@ vacío, con botones que todavía no respondían.
 | Redibujar un contorno | seleccionar, luego **Reshape**: trazar el tramo nuevo de un punto a otro del contorno, con toques, trazos o ambos, y **Listo** |
 | Quitar un área interior | **Hole**: dibujar el contorno de lo que sobra dentro del polígono |
 | Editar una capa importada | botón **✎** de esa capa, en el panel de Capas |
+| Tabla de atributos de una capa importada | botón de la **tabla** de esa capa, en el panel de Capas; **Edit** para escribir en las celdas |
 | Espesor estratigráfico | seleccionar un dip, **Measure thickness from here**, y tocar la otra superficie |
 | Quitar el dibujo del espesor | cerrar su aviso: la línea punteada y el punto auxiliar se van con él |
 | Traza de un plano sobre el terreno | seleccionar un dip, **Retrieve trace from DEM intersection**, y decir cuántos km a cada lado |
@@ -2931,6 +2932,26 @@ vez de ir a EPSG:4326 y volver. El índice espacial es lo delicado: sus
 disparadores usan el módulo `rtree`, que el sql.js de la app no trae, así que se
 apartan mientras se escribe y las tablas del índice se rehacen a mano
 ([`src/gpkg/rtree.js`](src/gpkg/rtree.js)).
+
+#### Tabla de atributos
+
+El botón de la tabla, junto al ✎, abre al pie del mapa una fila por elemento y
+una columna por campo. Se busca en todas las columnas a la vez (sin mayúsculas
+ni acentos, todas las palabras), se ordena tocando la cabecera y se cambia de
+alto arrastrando el título. La mira de cada fila encuadra ese elemento en la
+parte del mapa que queda a la vista; **Zoom to all** encuadra lo que dejó la
+búsqueda y, editando, lo deja seleccionado, así que **Attributes** lo cambia todo
+de una vez. Tocar un elemento en el mapa busca su fila.
+
+**Edit** es la misma edición de arriba (`startLayerEdit`): mismo historial, misma
+barra y mismo `Save .gpkg`. La tabla no guarda por su cuenta. La clave de la fila
+y los binarios no se escriben; un valor que no cabe en el tipo de su columna deja
+la celda abierta y lo dice. Los elementos sin geometría del archivo no aparecen:
+la app no los importa, y al guardar quedan como estaban.
+
+La lógica está en [`src/attrTable.js`](src/attrTable.js) y la interfaz en
+[`src/attrTablePanel.js`](src/attrTablePanel.js), que solo pinta las filas a la
+vista.
 
 Lo que conviene saber:
 

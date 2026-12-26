@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.13.0';
+export const APP_VERSION = '1.14.0';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,14 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.14.0',
+    highlights: [
+      'Attribute table for imported GeoPackage layers: the table button of each layer in Layers opens it under the map, one row per feature and one column per field. Search in all the columns, tap a header to sort, drag the title bar to resize it.',
+      'The target button of a row zooms to that feature and highlights it; Zoom to all frames everything the search found. Tapping a feature on the map finds its row.',
+      'Edit lets you write in the cells, keeping the type of each column. It is the same edit as ✎: Undo, Discard and Save .gpkg work the same, and the file you save carries the new values.',
+    ],
+  },
   {
     version: '1.13.0',
     highlights: [

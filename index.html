@@ -87,6 +87,8 @@
     <link rel="modulepreload" href="./src/app.js" />
     <link rel="modulepreload" href="./src/areaCache.js" />
     <link rel="modulepreload" href="./src/attrs.js" />
+    <link rel="modulepreload" href="./src/attrTable.js" />
+    <link rel="modulepreload" href="./src/attrTablePanel.js" />
     <link rel="modulepreload" href="./src/average.js" />
     <link rel="modulepreload" href="./src/averageTarget.js" />
     <link rel="modulepreload" href="./src/basemaps.js" />
@@ -225,7 +227,7 @@
       <div class="splash-card">
         <img class="splash-icon" src="./icons/favicon.svg" width="112" height="112" alt="" />
         <div class="splash-name"><span class="brand-name-a">Field</span><span class="brand-name-b">Draw</span></div>
-        <div class="splash-version" id="splash-version">v1.13.0</div>
+        <div class="splash-version" id="splash-version">v1.14.0</div>
         <div class="splash-bar" aria-hidden="true"><i></i></div>
       </div>
     </div>
@@ -1686,6 +1688,27 @@
       <!-- Hoja del perfil. A propósito NO entra en `closeOverlays`: se mira el
            gráfico mientras se navega el mapa, y cerrarla al tocar el mapa haría
            imposible justamente eso. Se cierra con su botón. -->
+      <!-- Tabla de atributos de una capa importada. Ver src/attrTablePanel.js. -->
+      <section class="attr-table hidden" id="attr-table" aria-label="Attribute table">
+        <header id="attr-table-header" title="Drag to resize">
+          <div class="at-title">
+            <h2 id="attr-table-name" data-no-i18n></h2>
+            <span class="count" id="attr-table-count"></span>
+          </div>
+          <input type="search" id="attr-table-search" placeholder="Search in the table" aria-label="Search in the table" autocomplete="off" />
+          <button class="pill" id="attr-table-zoom" title="Zoom to the listed features">Zoom to all</button>
+          <button class="pill accent" id="attr-table-edit" title="Edit the values of this layer">Edit</button>
+          <button class="icon-btn close-x" id="attr-table-close" aria-label="Close">✕</button>
+        </header>
+        <div class="at-scroll" id="attr-table-scroll">
+          <div class="at-grid" id="attr-table-grid" role="grid" data-no-i18n>
+            <div class="at-head" id="attr-table-head" role="row"></div>
+            <div id="attr-table-rows" role="rowgroup"></div>
+          </div>
+          <p class="hint at-empty hidden" id="attr-table-empty">No features match.</p>
+        </div>
+      </section>
+
       <div class="profile-sheet hidden" id="profile-sheet">
         <header>
           <h2>Topographic profile</h2>

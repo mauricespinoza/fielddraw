@@ -1931,6 +1931,12 @@ function showLayerPatch(id) {
   };
 }
 
+/** Enciende una capa, y los grupos que la tapan. */
+export function showLayer(id) {
+  const fila = state.layers.find((l) => l.id === id);
+  if (fila && !layerEffectiveVisible(fila)) set(showLayerPatch(id));
+}
+
 /** Las capas donde se puede guardar un plano promedio, además de una nueva. */
 export function averageTargets() {
   return {
@@ -4290,10 +4296,10 @@ function addToEditedLayer(geometry) {
   });
 }
 
-/** Escribe atributos en los elementos elegidos de la capa. */
-export function updateLayerAttributes(patch) {
-  if (!state.layerEdit || !state.selection.length) return;
-  const lista = patchAttributes(state.editFeatures, new Set(state.selection), patch);
+/** Escribe atributos en unos elementos de la capa: los elegidos, si no se dice cuáles. */
+export function updateLayerAttributes(patch, ids = state.selection) {
+  if (!state.layerEdit || !ids.length) return;
+  const lista = patchAttributes(state.editFeatures, new Set(ids), patch);
   if (lista.every((f, i) => f === state.editFeatures[i])) return;
   pushHistory();
   set(workingPatch(lista));
