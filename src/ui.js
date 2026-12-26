@@ -244,6 +244,8 @@ function dashPreview(color, dash) {
 
 function chip({ label, title, color, dash, swatch, glyph, active, disabled, onClick, cls = '' }) {
   const b = document.createElement('button');
+  // Dentro de un formulario, sin esto Enter lo pulsaría en vez de confirmar.
+  b.type = 'button';
   b.className = `chip${cls ? ` ${cls}` : ''}${active ? ' active' : ''}`;
   if (title) b.title = title;
   if (disabled) b.disabled = true;
@@ -383,7 +385,8 @@ function numberField(label, value, { min, max, step }, onInput) {
   input.min = String(min);
   input.max = String(max);
   input.step = String(step);
-  input.value = String(Math.round(value * 10) / 10);
+  // `null`: campo en blanco, para un dato que todavía no se ha escrito.
+  input.value = value === null ? '' : String(Math.round(value * 10) / 10);
   input.inputMode = 'decimal';
   input.addEventListener('input', () => {
     const v = Number(input.value);
@@ -404,7 +407,7 @@ function numberField(label, value, { min, max, step }, onInput) {
 function planeFields(strike, dip, { strike: onStrike, dip: onDip }) {
   const dipField = numberField('Dip', dip, { min: 0, max: 90, step: 1 }, onDip);
   if (store.getState().planeNotation === NOTATION_DIPDIR) {
-    const az = numberField('Dip azimuth', dipDirFromStrike(strike), { min: 0, max: 359.9, step: 1 }, (v) =>
+    const az = numberField('Dip azimuth', strike === null ? null : dipDirFromStrike(strike), { min: 0, max: 359.9, step: 1 }, (v) =>
       onStrike(strikeFromDipDir(v)),
     );
     az.title = 'Direction the plane dips toward, 0–360° from north';
@@ -415,7 +418,7 @@ function planeFields(strike, dip, { strike: onStrike, dip: onDip }) {
   return [st, dipField];
 }
 
-/** Botón para alternar RHR ↔ Dip/Azimuth sin salir de la paleta. */
+/** Botón para alternar RHR ↔ Dip/Azimuth sin salir del cuadro. */
 function notationChip() {
   const dd = store.getState().planeNotation === NOTATION_DIPDIR;
   return chip({
@@ -776,6 +779,8 @@ function buildControlPointChooser(el) {
  * dato sin querer. Ahora cada dato pregunta antes: Tap (el próximo toque lo
  * coloca) o GPS (va a la posición actual). La elección vive en el store
  * (`measurePlace`) porque es lo que decide si un toque crea algo.
+ *
+ * Puesto el punto, se abre el cuadro de rumbo y manteo (`syncDipDialog`).
  */
 let dipGpsTimer = null;
 const DIP_GPS_WAIT_MS = 30000;
@@ -785,18 +790,14 @@ function stopDipGpsWait() {
   dipGpsTimer = null;
 }
 
-/** Crea el dato manual de la paleta en la posición del GPS, si ya hay una. */
+/** Pone el dato manual en la posición del GPS, si ya hay una. */
 function placeManualDipAtGps() {
   const tomar = () => {
     const fix = mapBridge && mapBridge.getGpsFix();
     if (!fix) return false;
     stopDipGpsWait();
-    const st = store.getState();
-    store.createMeasurement({
+    store.setPendingDip({
       lngLat: fix.lngLat,
-      strike: st.manualStrike,
-      dip: st.manualDip,
-      method: 'manual',
       // Lo que vale la posición: sin esto no se distingue después un dato
       // anclado a ±3 m de uno a ±40 m.
       quality: { gpsAccuracy: Math.round(fix.accuracy) },
@@ -832,6 +833,101 @@ function dismissDipPlaceNudge() {
   }
 }
 
+/**
+ * El cuadro de rumbo y manteo, abierto mientras haya un `pendingDip`.
+ *
+ * Los campos parten EN BLANCO: con un valor puesto, confirmar sin mirar
+ * dejaría en el mapa una medida que nadie tomó. Y lo que se sale de rango se
+ * avisa en vez de recortarse, porque 95° de manteo es un error de tecleo y no
+ * un plano vertical.
+ */
+let dipDialogOpenedAt = 0;
+
+function syncDipDialog() {
+  const dlg = $('dip-dialog');
+  const pending = store.getState().pendingDip;
+  if (!pending) {
+    if (dlg.open) dlg.close();
+    return;
+  }
+  if (dlg.open) return;
+  const tipo = STRUCTURE_TYPE_BY_ID.get(store.getState().measureType);
+  $('dip-dialog-surface').textContent = tipo ? tipo.label : '';
+  buildDipDialogFields(null, null);
+  dipDialogOpenedAt = Date.now();
+  dlg.showModal();
+  $('dip-dialog-fields').querySelector('input').focus();
+}
+
+function buildDipDialogFields(strike, dip) {
+  const box = $('dip-dialog-fields');
+  const sinUso = () => {};
+  box.replaceChildren(
+    ...planeFields(strike, dip, { strike: sinUso, dip: sinUso }),
+    notationChip(),
+  );
+  const dd = store.getState().planeNotation === NOTATION_DIPDIR;
+  $('dip-dialog-hint').textContent = dd
+    ? 'Direction the plane dips toward, 0–360° from north'
+    : 'Right-hand rule: the plane dips to the right of the strike direction';
+  $('dip-dialog-error').textContent = '';
+}
+
+/** Lo escrito en el cuadro, en RHR; `null` lo que falta o se sale de rango. */
+function readDipDialog(notation = store.getState().planeNotation) {
+  const inputs = [...$('dip-dialog-fields').querySelectorAll('input')];
+  const dd = notation === NOTATION_DIPDIR;
+  const [azInput, dipInput] = dd ? [inputs[1], inputs[0]] : inputs;
+  const leer = (input, max) => {
+    const v = input.value.trim() === '' ? NaN : Number(input.value);
+    return v >= 0 && v <= max ? v : null;
+  };
+  const az = leer(azInput, 360);
+  return {
+    strike: az !== null && dd ? strikeFromDipDir(az) : az,
+    dip: leer(dipInput, 90),
+    azInput,
+    dipInput,
+  };
+}
+
+function wireDipDialog() {
+  const dlg = $('dip-dialog');
+  // El toque que puso el punto puede traer detrás un clic sintético, que
+  // caería sobre el cuadro recién abierto: no debe confirmar ni cancelar.
+  const rebote = () => Date.now() - dipDialogOpenedAt < 350;
+  const cancelar = () => {
+    // Con el GPS se vuelve a la pregunta; con Tap, el próximo toque lo pone.
+    if (store.getState().measurePlace === 'gps') store.setMeasurePlace(null);
+    store.setPendingDip(null);
+  };
+  dlg.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    cancelar();
+  });
+  $('dip-dialog-cancel').addEventListener('click', () => {
+    if (!rebote()) cancelar();
+  });
+  // Los atajos de una letra no deben cambiar de herramienta detrás del cuadro.
+  dlg.addEventListener('keydown', (e) => e.stopPropagation());
+  $('dip-dialog-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (rebote()) return;
+    const { strike, dip, azInput, dipInput } = readDipDialog();
+    if (strike === null || dip === null) {
+      $('dip-dialog-error').textContent =
+        strike === null
+          ? store.getState().planeNotation === NOTATION_DIPDIR
+            ? 'Enter a dip azimuth between 0 and 360°.'
+            : 'Enter a strike between 0 and 360°.'
+          : 'Enter a dip between 0 and 90°.';
+      (strike === null ? azInput : dipInput).focus();
+      return;
+    }
+    store.commitPendingDip({ strike, dip });
+  });
+}
+
 /** Pie de la paleta de Manual: la pregunta Tap/GPS, o en qué paso se está. */
 function buildDipPlaceFoot(el, s) {
   const foot = document.createElement('div');
@@ -848,8 +944,6 @@ function buildDipPlaceFoot(el, s) {
     foot.appendChild(b);
     return b;
   };
-  // Sin el rumbo/manteo en el rótulo: la paleta no se repinta al escribirlos
-  // (perdería el foco del campo), y quedaría mostrando el número anterior.
   if (s.measurePlace === 'tap' || s.measurePlace === 'gps') {
     label.textContent = s.measurePlace === 'tap' ? 'Now tap the map' : 'Waiting for GPS…';
     foot.appendChild(label);
@@ -1085,17 +1179,6 @@ function buildPalette() {
           active: s.measureOverturned,
           onClick: () => store.setMeasureOverturned(!s.measureOverturned),
         }),
-      );
-    }
-
-    if (s.measureMethod === 'manual') {
-      const nums = paletteGroup(scroll, 'Compass');
-      nums.append(
-        ...planeFields(s.manualStrike, s.manualDip, {
-          strike: (v) => store.setManualStrike(v),
-          dip: (v) => store.setManualDip(v),
-        }),
-        notationChip(),
       );
     }
 
@@ -8450,12 +8533,11 @@ function renderStatus() {
     const superficie = STRUCTURE_TYPE_BY_ID.get(s.measureType);
     const que = superficie ? superficie.label.toLowerCase() : 'surface';
     if (s.measureMethod === 'manual') {
-      const dato = formatStrikeDip(s.manualStrike, s.manualDip);
       $('status-text').textContent =
         s.measurePlace === 'tap'
-          ? `Tap where you measured the ${que} — ${dato} goes in, and you can correct it right after`
+          ? `Tap where you measured the ${que} · its strike and dip are asked right after`
           : s.measurePlace === 'gps'
-            ? `Waiting for a GPS position to place ${dato}…`
+            ? 'Waiting for a GPS position…'
             : `Choose where the ${que} goes: Tap on the map or your GPS position`;
     } else if (s.measureMethod === 'three-point') {
       $('status-text').textContent =
@@ -8758,6 +8840,7 @@ export function initUI() {
     else openTopoMenu();
   });
   $('btn-close-topo').addEventListener('click', () => $('topo-menu').classList.add('hidden'));
+  wireDipDialog();
   $('btn-close-device').addEventListener('click', () => store.setMeasureMethod('manual'));
   $('btn-device-done').addEventListener('click', commitDeviceReading);
   // La prueba de calibración, a mano desde el mismo panel en que se mide: el
@@ -9244,8 +9327,6 @@ export function initUI() {
       store.changed('measureMethod') ||
       store.changed('measurePlace') ||
       store.changed('measureType') ||
-      store.changed('manualStrike') ||
-      store.changed('manualDip') ||
       store.changed('planeNotation') ||
       store.changed('deviceReading') ||
       store.changed('pendingControlPoint') ||
@@ -9257,6 +9338,14 @@ export function initUI() {
     if (store.changed('tool') || store.changed('measureMethod')) syncDeviceCapture();
     // Un toque en el mapa con Manual antes de elegir Tap o GPS: se vuelve a
     // enseñar la pregunta, que en el teléfono pudo quedar escondida.
+    if (store.changed('pendingDip')) syncDipDialog();
+    if (store.changed('planeNotation') && $('dip-dialog').open) {
+      // Se cambió la notación con el cuadro abierto: lo escrito se conserva,
+      // leído en la notación anterior y vuelto a poner en la nueva.
+      const antes = store.getState().planeNotation === NOTATION_DIPDIR ? NOTATION_RHR : NOTATION_DIPDIR;
+      const { strike, dip } = readDipDialog(antes);
+      buildDipDialogFields(strike, dip);
+    }
     if (store.changed('measurePlaceNudge')) {
       $('palette').classList.remove('hidden');
       showBanner(DIP_PLACE_NUDGE, 'info');

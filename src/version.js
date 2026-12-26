@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.11.6';
+export const APP_VERSION = '1.12.0';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,12 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.12.0',
+    highlights: [
+      'Dip ▸ Manual asks for the strike and dip as soon as the point is on the map, by Tap or by GPS. The fields start empty, and Cancel leaves nothing on the map. RHR ⇄ Dip/Az switches the notation right there.',
+    ],
+  },
   {
     version: '1.11.6',
     highlights: [

@@ -224,7 +224,7 @@
       <div class="splash-card">
         <img class="splash-icon" src="./icons/favicon.svg" width="112" height="112" alt="" />
         <div class="splash-name"><span class="brand-name-a">Field</span><span class="brand-name-b">Draw</span></div>
-        <div class="splash-version" id="splash-version">v1.11.6</div>
+        <div class="splash-version" id="splash-version">v1.12.0</div>
         <div class="splash-bar" aria-hidden="true"><i></i></div>
       </div>
     </div>
@@ -2078,6 +2078,21 @@
         <button class="pill danger" id="save-prompt-discard">Don't save</button>
         <button class="pill" id="save-prompt-cancel">Cancel</button>
       </div>
+    </dialog>
+
+    <!-- Rumbo y manteo de un dato manual, recién puesto el punto en el mapa. -->
+    <dialog class="save-prompt dip-dialog" id="dip-dialog" aria-labelledby="dip-dialog-title">
+      <form id="dip-dialog-form" novalidate>
+        <h3 id="dip-dialog-title">Strike and dip</h3>
+        <p id="dip-dialog-surface"></p>
+        <div class="dip-dialog-fields" id="dip-dialog-fields"></div>
+        <p class="hint" id="dip-dialog-hint"></p>
+        <p class="dip-dialog-error" id="dip-dialog-error" role="alert"></p>
+        <div class="save-prompt-actions">
+          <button type="button" class="pill" id="dip-dialog-cancel">Cancel</button>
+          <button type="submit" class="pill accent" id="dip-dialog-add">Add measurement</button>
+        </div>
+      </form>
     </dialog>
 
     <!-- Listas del respaldo: historial de versiones y archivos de Drive. -->
