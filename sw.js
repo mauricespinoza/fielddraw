@@ -16,7 +16,7 @@
  * guarda el mapa en un archivo propio. Aquí solo sobrevive lo ya visitado.
  */
 
-const VERSION = 'v119';
+const VERSION = 'v120';
 const PRECACHE = `fielddraw-shell-${VERSION}`;
 
 /*
