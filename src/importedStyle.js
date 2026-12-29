@@ -253,8 +253,10 @@ function vertexPoints(features, mode) {
 export function buildImportedLayers({ id, sourceId, kind, style: rawStyle, lat = 0, geojson = null }) {
   const style = normalizeStyle(rawStyle, kind);
   const rules = style.rules.filter((r) => r && r.symbol && Array.isArray(r.symbol.layers));
+  // `exclusive`: las reglas ya no se pisan entre sí (un valor, una regla) y no
+  // hay que negar las anteriores, que con cientos de valores crece al cuadrado.
   const perRule = rules.some((r) => r.all) && rules.length <= MAX_RULE_LAYERS;
-  const filters = perRule ? rules.map((r) => r.filter ?? true) : exclusiveFilters(rules);
+  const filters = perRule ? rules.map((r) => r.filter ?? true) : style.exclusive ? rules.map((r) => r.filter ?? true) : exclusiveFilters(rules);
   const layerScale = style.scale || null;
 
   // Cada nivel de cada símbolo, con su regla.

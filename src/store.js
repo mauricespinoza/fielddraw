@@ -3766,6 +3766,12 @@ export function applyImportedUpdates(updates) {
   set({ imported, layers: keepGroupsContiguous(layers, grupos), layerGroups: pruneGroups(layers, grupos) });
 }
 
+/** Cambia la simbología de una capa importada; `null` es la de por omisión. */
+export function setImportedStyle(id, style) {
+  if (!state.imported.some((l) => l.id === id)) return;
+  set({ imported: state.imported.map((l) => (l.id === id ? { ...l, style } : l)) });
+}
+
 /* ---------- grupos de capas ---------- */
 
 function sanitizeGroups(list) {

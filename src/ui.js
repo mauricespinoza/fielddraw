@@ -14,6 +14,7 @@ import {
   pixelMmFromDiagonal,
 } from './scale.js';
 import { closeAttrs, importedEntries, importedTitle, openAttrs } from './attrs.js';
+import { initAttrStyle, openAttrStyle } from './attrStylePanel.js';
 import { closeAttrTable, initAttrTable, isAttrTableOpen, openAttrTable, pickInTable, syncTableHighlight } from './attrTablePanel.js';
 import { COMPASS_DIP_SIGMA_DEG, COMPASS_STRIKE_SIGMA_DEG, MIN_ACROSS_STRIKE_M, measureThickness, snapAcrossStrike } from './thickness.js';
 import { initSectionPanel, renderSectionPanel, runSection } from './sectionPanel.js';
@@ -1712,7 +1713,10 @@ function renderSymbology() {
 const layerRows = new Map();
 
 const TABLE_ICON =
-  '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M3 14.5h18M9 5v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+  '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2" fill="#f8fafc"/><path d="M4.5 4h15a2 2 0 0 1 2 2v3.5h-19V6a2 2 0 0 1 2-2z" fill="#2dd4bf"/><path d="M2.5 9.5h19M2.5 14.75h19M9 4v16M15.25 4v16" stroke="#334155" stroke-width="1.3" fill="none"/></svg>';
+
+const STYLE_ICON =
+  '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M4 4h7v7H4z" fill="#f59e0b"/><path d="M13 4h7v7h-7z" fill="#38bdf8"/><path d="M4 13h7v7H4z" fill="#a3e635"/><path d="M13 13h7v7h-7z" fill="#f472b6"/></svg>';
 
 function layerRow(layer) {
   const li = document.createElement('li');
@@ -1959,21 +1963,25 @@ function layerRow(layer) {
   if (!medidasPropias) li.append(opacity);
   if (ajuste) li.appendChild(ajuste.panel);
   /*
-   * La tabla, con su nombre escrito y en su propia línea. Como icono suelto
-   * entre la carpeta, el ✎ y la ✕ no se encontraba, y le quitaba sitio al
-   * nombre de la capa.
+   * La tabla y la simbología: solo iconos, pero grandes, en color y en su propia
+   * línea. Pequeños y grises entre la carpeta, el ✎ y la ✕ no se encontraban.
    */
   if (layer.kind === 'imported') {
-    const tabla = document.createElement('button');
-    tabla.type = 'button';
-    tabla.className = 'layer-table-btn';
-    tabla.innerHTML = TABLE_ICON;
-    const texto = document.createElement('span');
-    texto.textContent = 'Attribute table';
-    tabla.append(texto);
-    tabla.setAttribute('aria-label', `Attribute table of ${layer.label}`);
-    tabla.addEventListener('click', () => openAttrTable(layer.id));
-    li.appendChild(tabla);
+    const fila = document.createElement('div');
+    fila.className = 'layer-actions';
+    const boton = (icono, titulo, abrir) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'layer-action-btn';
+      b.innerHTML = icono;
+      b.title = titulo;
+      b.setAttribute('aria-label', `${titulo} of ${layer.label}`);
+      b.addEventListener('click', () => abrir(layer.id));
+      fila.append(b);
+    };
+    boton(TABLE_ICON, 'Attribute table', openAttrTable);
+    boton(STYLE_ICON, 'Symbology', openAttrStyle);
+    li.appendChild(fila);
   }
   return { li, cb, range, pct, up, down, sync, group };
 }
@@ -3415,6 +3423,7 @@ const POPOVERS = [
   'gps-required-dialog',
   'project-dips-menu',
   'layer-edit-menu',
+  'attr-style',
 ];
 
 /**
@@ -9316,6 +9325,7 @@ export function initUI() {
     openTable: openAttrTable,
     map: () => mapBridge && mapBridge.map,
   });
+  initAttrStyle({ openPanel, closeOverlays });
   initAttrTable({
     message: showBanner,
     closeOverlays,

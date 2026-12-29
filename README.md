@@ -467,7 +467,8 @@ vacío, con botones que todavía no respondían.
 | Redibujar un contorno | seleccionar, luego **Reshape**: trazar el tramo nuevo de un punto a otro del contorno, con toques, trazos o ambos, y **Listo** |
 | Quitar un área interior | **Hole**: dibujar el contorno de lo que sobra dentro del polígono |
 | Editar una capa importada | botón **✎** de esa capa, en el panel de Capas |
-| Tabla de atributos de una capa importada | botón **Attribute table** de esa capa, en el panel de Capas; **Edit** para escribir en las celdas |
+| Tabla de atributos de una capa importada | icono de la **tabla** de esa capa, en el panel de Capas; **Edit** para escribir en las celdas |
+| Colorear una capa importada por un atributo | icono de los **cuatro colores** de esa capa, en el panel de Capas |
 | Espesor estratigráfico | seleccionar un dip, **Measure thickness from here**, y tocar la otra superficie |
 | Quitar el dibujo del espesor | cerrar su aviso: la línea punteada y el punto auxiliar se van con él |
 | Traza de un plano sobre el terreno | seleccionar un dip, **Retrieve trace from DEM intersection**, y decir cuántos km a cada lado |
@@ -2935,7 +2936,7 @@ apartan mientras se escribe y las tablas del índice se rehacen a mano
 
 #### Tabla de atributos
 
-El botón **Attribute table**, debajo de la opacidad de la capa, abre al pie del mapa una fila por elemento y
+El icono de la tabla, debajo de la opacidad de la capa, abre al pie del mapa una fila por elemento y
 una columna por campo. Se busca en todas las columnas a la vez (sin mayúsculas
 ni acentos, todas las palabras), se ordena tocando la cabecera y se cambia de
 alto arrastrando el título. La mira de cada fila encuadra ese elemento en la
@@ -2952,6 +2953,22 @@ la app no los importa, y al guardar quedan como estaban.
 La lógica está en [`src/attrTable.js`](src/attrTable.js) y la interfaz en
 [`src/attrTablePanel.js`](src/attrTablePanel.js), que solo pinta las filas a la
 vista.
+
+#### Simbología por atributo
+
+El icono de los cuatro colores, al lado del de la tabla, colorea la capa por los valores
+de una columna; junto al nombre de cada una se lee cuántos valores tiene.
+**Random colours** sortea otro juego en cada toque, y hay tres paletas más. No es
+azar puro, que repetiría verdes: de muchos candidatos se toma cada vez el más
+alejado de los ya elegidos, en OKLab. Cada color se puede cambiar a mano. Los
+elementos sin valor van en gris y, pasados 250 valores, los menos frecuentes
+comparten un color. **Original style** devuelve el estilo con que se importó.
+
+Es un estilo de capa como el que se lee de QGIS, así que lo pinta el mismo
+[`src/importedStyle.js`](src/importedStyle.js), y se guarda y viaja en el `.zip`
+con la capa. No se escribe en el `.gpkg`. El cálculo está en
+[`src/attrStyle.js`](src/attrStyle.js) y el panel en
+[`src/attrStylePanel.js`](src/attrStylePanel.js).
 
 Lo que conviene saber:
 

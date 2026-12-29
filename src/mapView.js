@@ -1953,13 +1953,18 @@ export function createMapView({
       if (present.has(id) && !estrena && importedStyleSeen.get(id) === (actual && actual.style)) continue;
       for (const lid of ids) if (map.getLayer(lid)) map.removeLayer(lid);
       for (const { id: sid } of importedExtraSources.get(id) || []) if (map.getSource(sid)) map.removeSource(sid);
-      if (map.getSource(`src-${id}`)) map.removeSource(`src-${id}`);
+      // Si solo cambió el estilo, los datos ya están en el mapa: volver a
+      // cargarlos haría parpadear la capa con cada color que se prueba.
+      const mismosDatos = present.has(id) && !estrena && importedSent.get(id) === actual.geojson;
+      if (!mismosDatos) {
+        if (map.getSource(`src-${id}`)) map.removeSource(`src-${id}`);
+        importedSent.delete(id);
+      }
       importedLayerIds.delete(id);
       importedExtraSources.delete(id);
       importedStyleSeen.delete(id);
       importedEmpty.delete(id);
       if (present.has(id)) restyled.add(id);
-      importedSent.delete(id);
     }
 
     let added = null;
@@ -1985,7 +1990,7 @@ export function createMapView({
        * la que hay que resaltar. Un GeoPackage no garantiza traer `fid`, así
        * que no se puede depender de sus atributos para esto.
        */
-      map.addSource(`src-${l.id}`, { type: 'geojson', data: l.geojson, generateId: true });
+      if (!map.getSource(`src-${l.id}`)) map.addSource(`src-${l.id}`, { type: 'geojson', data: l.geojson, generateId: true });
       importedSent.set(l.id, l.geojson);
       let built;
       try {
