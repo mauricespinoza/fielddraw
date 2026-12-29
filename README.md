@@ -468,6 +468,7 @@ vacío, con botones que todavía no respondían.
 | Quitar un área interior | **Hole**: dibujar el contorno de lo que sobra dentro del polígono |
 | Editar una capa importada | botón **✎** de esa capa, en el panel de Capas |
 | Tabla de atributos de una capa importada | botón **Attribute table** de esa capa, en el panel de Capas; **Edit** para escribir en las celdas |
+| Colorear una capa importada por un atributo | botón **Symbology** de esa capa, en el panel de Capas |
 | Espesor estratigráfico | seleccionar un dip, **Measure thickness from here**, y tocar la otra superficie |
 | Quitar el dibujo del espesor | cerrar su aviso: la línea punteada y el punto auxiliar se van con él |
 | Traza de un plano sobre el terreno | seleccionar un dip, **Retrieve trace from DEM intersection**, y decir cuántos km a cada lado |
@@ -2952,6 +2953,22 @@ la app no los importa, y al guardar quedan como estaban.
 La lógica está en [`src/attrTable.js`](src/attrTable.js) y la interfaz en
 [`src/attrTablePanel.js`](src/attrTablePanel.js), que solo pinta las filas a la
 vista.
+
+#### Simbología por atributo
+
+El botón **Symbology**, al lado del de la tabla, colorea la capa por los valores
+de una columna; junto al nombre de cada una se lee cuántos valores tiene.
+**Random colours** sortea otro juego en cada toque, y hay tres paletas más. No es
+azar puro, que repetiría verdes: de muchos candidatos se toma cada vez el más
+alejado de los ya elegidos, en OKLab. Cada color se puede cambiar a mano. Los
+elementos sin valor van en gris y, pasados 250 valores, los menos frecuentes
+comparten un color. **Original style** devuelve el estilo con que se importó.
+
+Es un estilo de capa como el que se lee de QGIS, así que lo pinta el mismo
+[`src/importedStyle.js`](src/importedStyle.js), y se guarda y viaja en el `.zip`
+con la capa. No se escribe en el `.gpkg`. El cálculo está en
+[`src/attrStyle.js`](src/attrStyle.js) y el panel en
+[`src/attrStylePanel.js`](src/attrStylePanel.js).
 
 Lo que conviene saber:
 

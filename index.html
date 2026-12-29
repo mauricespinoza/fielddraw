@@ -87,6 +87,8 @@
     <link rel="modulepreload" href="./src/app.js" />
     <link rel="modulepreload" href="./src/areaCache.js" />
     <link rel="modulepreload" href="./src/attrs.js" />
+    <link rel="modulepreload" href="./src/attrStyle.js" />
+    <link rel="modulepreload" href="./src/attrStylePanel.js" />
     <link rel="modulepreload" href="./src/attrTable.js" />
     <link rel="modulepreload" href="./src/attrTablePanel.js" />
     <link rel="modulepreload" href="./src/average.js" />
@@ -227,7 +229,7 @@
       <div class="splash-card">
         <img class="splash-icon" src="./icons/favicon.svg" width="112" height="112" alt="" />
         <div class="splash-name"><span class="brand-name-a">Field</span><span class="brand-name-b">Draw</span></div>
-        <div class="splash-version" id="splash-version">v1.14.1</div>
+        <div class="splash-version" id="splash-version">v1.15.0</div>
         <div class="splash-bar" aria-hidden="true"><i></i></div>
       </div>
     </div>
@@ -1221,6 +1223,29 @@
           <button class="icon-btn close-x" id="btn-close-layer-edit-menu" aria-label="Close">✕</button>
         </header>
         <div id="layer-edit-body"></div>
+      </div>
+
+      <!-- Simbología por atributo de una capa importada. Ver src/attrStylePanel.js. -->
+      <div class="dropdown attr-style hidden" id="attr-style">
+        <header>
+          <div>
+            <h2>Symbology</h2>
+            <p class="hint" id="attr-style-layer" data-no-i18n></p>
+          </div>
+          <button class="icon-btn close-x" id="btn-close-attr-style" aria-label="Close">✕</button>
+        </header>
+        <label class="field">
+          <span>Colour by</span>
+          <select id="attr-style-field" data-no-i18n></select>
+        </label>
+        <div class="attr-style-palettes" id="attr-style-palettes" role="group" aria-label="Palette">
+          <button class="pill" type="button" data-palette="random" title="Tap again for other colours">Random colours</button>
+          <button class="pill" type="button" data-palette="vivid">Vivid</button>
+          <button class="pill" type="button" data-palette="soft">Soft</button>
+          <button class="pill" type="button" data-palette="ramp" title="From dark to light, in the order of the values">Ramp</button>
+        </div>
+        <ul class="attr-style-list" id="attr-style-list"></ul>
+        <p class="hint hidden" id="attr-style-hint"></p>
       </div>
 
       <!-- Atributos de un spot de StraboSpot: solo lectura, es dato ajeno. -->

@@ -14,6 +14,7 @@ import {
   pixelMmFromDiagonal,
 } from './scale.js';
 import { closeAttrs, importedEntries, importedTitle, openAttrs } from './attrs.js';
+import { initAttrStyle, openAttrStyle } from './attrStylePanel.js';
 import { closeAttrTable, initAttrTable, isAttrTableOpen, openAttrTable, pickInTable, syncTableHighlight } from './attrTablePanel.js';
 import { COMPASS_DIP_SIGMA_DEG, COMPASS_STRIKE_SIGMA_DEG, MIN_ACROSS_STRIKE_M, measureThickness, snapAcrossStrike } from './thickness.js';
 import { initSectionPanel, renderSectionPanel, runSection } from './sectionPanel.js';
@@ -1714,6 +1715,9 @@ const layerRows = new Map();
 const TABLE_ICON =
   '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M3 14.5h18M9 5v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 
+const STYLE_ICON =
+  '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 4h7v7H4z" fill="#f59e0b"/><path d="M13 4h7v7h-7z" fill="#38bdf8"/><path d="M4 13h7v7H4z" fill="#a3e635"/><path d="M13 13h7v7h-7z" fill="#f472b6"/></svg>';
+
 function layerRow(layer) {
   const li = document.createElement('li');
   if (layer.kind === 'imported') li.classList.add('layer-imported');
@@ -1959,21 +1963,28 @@ function layerRow(layer) {
   if (!medidasPropias) li.append(opacity);
   if (ajuste) li.appendChild(ajuste.panel);
   /*
-   * La tabla, con su nombre escrito y en su propia línea. Como icono suelto
-   * entre la carpeta, el ✎ y la ✕ no se encontraba, y le quitaba sitio al
-   * nombre de la capa.
+   * La tabla y la simbología, con su nombre escrito y en su propia línea. Como
+   * iconos sueltos entre la carpeta, el ✎ y la ✕ no se encontraban, y le
+   * quitaban sitio al nombre de la capa.
    */
   if (layer.kind === 'imported') {
-    const tabla = document.createElement('button');
-    tabla.type = 'button';
-    tabla.className = 'layer-table-btn';
-    tabla.innerHTML = TABLE_ICON;
-    const texto = document.createElement('span');
-    texto.textContent = 'Attribute table';
-    tabla.append(texto);
-    tabla.setAttribute('aria-label', `Attribute table of ${layer.label}`);
-    tabla.addEventListener('click', () => openAttrTable(layer.id));
-    li.appendChild(tabla);
+    const fila = document.createElement('div');
+    fila.className = 'layer-actions';
+    const boton = (icono, texto, rotulo, abrir) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'layer-table-btn';
+      b.innerHTML = icono;
+      const span = document.createElement('span');
+      span.textContent = texto;
+      b.append(span);
+      b.setAttribute('aria-label', rotulo);
+      b.addEventListener('click', () => abrir(layer.id));
+      fila.append(b);
+    };
+    boton(TABLE_ICON, 'Attribute table', `Attribute table of ${layer.label}`, openAttrTable);
+    boton(STYLE_ICON, 'Symbology', `Symbology of ${layer.label}`, openAttrStyle);
+    li.appendChild(fila);
   }
   return { li, cb, range, pct, up, down, sync, group };
 }
@@ -3415,6 +3426,7 @@ const POPOVERS = [
   'gps-required-dialog',
   'project-dips-menu',
   'layer-edit-menu',
+  'attr-style',
 ];
 
 /**
@@ -9316,6 +9328,7 @@ export function initUI() {
     openTable: openAttrTable,
     map: () => mapBridge && mapBridge.map,
   });
+  initAttrStyle({ openPanel, closeOverlays });
   initAttrTable({
     message: showBanner,
     closeOverlays,

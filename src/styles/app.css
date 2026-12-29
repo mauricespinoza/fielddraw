@@ -6046,16 +6046,22 @@ a.link-pill {
   }
 }
 
-/* El botón de la tabla en la fila de su capa. */
+/* Los botones de tabla y simbología en la fila de su capa. */
+.layer-actions {
+  display: flex;
+  gap: 6px;
+}
+
 .layer-table-btn {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 38px;
   margin-top: 6px;
-  padding: 0 12px;
+  padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 9px;
   background: rgba(45, 212, 191, 0.1);
@@ -6064,4 +6070,91 @@ a.link-pill {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* Simbología por atributo. */
+.dropdown.attr-style {
+  max-height: min(620px, calc(100dvh - var(--safe-t) - var(--safe-b) - 90px));
+  overflow: hidden;
+}
+
+.attr-style header div {
+  min-width: 0;
+}
+
+.attr-style header .hint {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attr-style-palettes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.attr-style-palettes .pill {
+  padding: 6px;
+  font-size: 13px;
+}
+
+.attr-style-palettes .pill[data-palette='random'] {
+  grid-column: 1 / -1;
+}
+
+.attr-style-palettes .pill.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.attr-style-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  list-style: none;
+}
+
+.attr-style-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.attr-style-list label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.attr-style-list input[type='color'] {
+  flex: none;
+  width: 36px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+}
+
+.attr-style-name {
+  overflow-wrap: anywhere;
+}
+
+/* En el teléfono, media pantalla: los colores se eligen mirando el mapa. */
+@media (max-width: 640px) {
+  .dropdown.attr-style {
+    top: auto;
+    bottom: calc(var(--safe-b) + 12px);
+    max-height: 52dvh;
+  }
 }
