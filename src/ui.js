@@ -1712,7 +1712,7 @@ function renderSymbology() {
 const layerRows = new Map();
 
 const TABLE_ICON =
-  '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" style="display:block;margin:auto"><path d="M3 5h18v14H3zM3 10h18M3 14.5h18M9 5v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+  '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M3 14.5h18M9 5v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 
 function layerRow(layer) {
   const li = document.createElement('li');
@@ -1860,13 +1860,6 @@ function layerRow(layer) {
       }
     };
     move.appendChild(wrap);
-    const tabla = document.createElement('button');
-    tabla.className = 'icon-btn';
-    tabla.innerHTML = TABLE_ICON;
-    tabla.title = 'Attribute table';
-    tabla.setAttribute('aria-label', `Attribute table of ${layer.label}`);
-    tabla.addEventListener('click', () => openAttrTable(layer.id));
-    move.appendChild(tabla);
     /*
      * Adoptar la capa. Va aquí y no en el menú de propiedades porque es una
      * operación sobre la CAPA entera, no sobre un elemento: lo que decide es
@@ -1965,6 +1958,23 @@ function layerRow(layer) {
   // La opacidad de las medidas es una sola, la de «Dips».
   if (!medidasPropias) li.append(opacity);
   if (ajuste) li.appendChild(ajuste.panel);
+  /*
+   * La tabla, con su nombre escrito y en su propia línea. Como icono suelto
+   * entre la carpeta, el ✎ y la ✕ no se encontraba, y le quitaba sitio al
+   * nombre de la capa.
+   */
+  if (layer.kind === 'imported') {
+    const tabla = document.createElement('button');
+    tabla.type = 'button';
+    tabla.className = 'layer-table-btn';
+    tabla.innerHTML = TABLE_ICON;
+    const texto = document.createElement('span');
+    texto.textContent = 'Attribute table';
+    tabla.append(texto);
+    tabla.setAttribute('aria-label', `Attribute table of ${layer.label}`);
+    tabla.addEventListener('click', () => openAttrTable(layer.id));
+    li.appendChild(tabla);
+  }
   return { li, cb, range, pct, up, down, sync, group };
 }
 

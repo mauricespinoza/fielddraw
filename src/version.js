@@ -12,7 +12,7 @@
  * no cambie nada visible. Este numera lo que el usuario SÍ nota.
  */
 
-export const APP_VERSION = '1.14.0';
+export const APP_VERSION = '1.14.1';
 
 /**
  * Etapa de la versión, detrás del número: «beta», «rc»… Vacía desde la 1.0,
@@ -59,6 +59,12 @@ export const APP_TOOLS = [
  * tocó.
  */
 export const CHANGELOG = [
+  {
+    version: '1.14.1',
+    highlights: [
+      'Each imported layer in Layers now has a button that says Attribute table, on its own line. Before it was only a small icon next to ✎, easy to miss.',
+    ],
+  },
   {
     version: '1.14.0',
     highlights: [
