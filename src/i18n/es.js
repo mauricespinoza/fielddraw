@@ -1,5 +1,6 @@
 /** Inglés → español. `{}` es un hueco; ver i18n.js. */
 export default {
+"The Attribute table and Symbology buttons of each imported layer are now two large colour icons, under its opacity.": "Los botones de tabla de atributos y de simbología de cada capa importada son ahora dos iconos grandes en color, debajo de su opacidad.",
 "Symbology of {}": "Simbología de {}",
 "Colour by": "Colorear por",
 "Palette": "Paleta",

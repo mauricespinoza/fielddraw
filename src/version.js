@@ -64,6 +64,7 @@ export const CHANGELOG = [
     highlights: [
       'Colour an imported layer by any of its attributes: the new Symbology button of each layer in Layers gives every value its own colour. Random colours draws a new set of clearly different ones each time you tap it; there are also vivid, soft and ramp palettes, and each colour can be changed by hand.',
       'Features with no value in that attribute are shown in grey, and Original style brings back the look the layer was imported with. The colours are kept with the layer on this device and in the .zip package.',
+      'The Attribute table and Symbology buttons of each imported layer are now two large colour icons, under its opacity.',
     ],
   },
   {
